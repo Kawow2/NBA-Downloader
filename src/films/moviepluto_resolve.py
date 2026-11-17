@@ -15,7 +15,7 @@ import re
 import time
 
 from src.var import DEFAULT_USER_AGENT
-from src.films.session import available, install_hint, chromium_launch_options, launch_chromium
+from src.films.session import install_hint, chromium_launch_options, launch_chromium
 
 DEFAULT_REFERER = "https://moviepluto.cc/"
 
