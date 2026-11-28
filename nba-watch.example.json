@@ -7,9 +7,9 @@
   "email": {
     "to": "moi@exemple.com",
     "from": "",
-    "smtp_host": "smtp.gmail.com",
+    "smtp_host": "mail.infomaniak.com",
     "smtp_port": 587,
-    "user": "mon.serveur.plex@gmail.com",
-    "password": "mot de passe d'application Gmail (16 lettres)"
+    "user": "mon.serveur.plex@ik.me",
+    "password": "mot de passe d'appareil Infomaniak"
   }
 }

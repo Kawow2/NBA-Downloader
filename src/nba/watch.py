@@ -65,7 +65,7 @@ DEFAULT_CONFIG = {
     "email": {
         "to": "",
         "from": "",
-        "smtp_host": "smtp.gmail.com",
+        "smtp_host": "mail.infomaniak.com",
         "smtp_port": 587,
         "user": "",
         "password": "",
@@ -205,6 +205,11 @@ def send_mail(cfg, subject, body):
             if e.get("user"):
                 smtp.login(e["user"], e.get("password") or "")
             smtp.send_message(msg)
+    except smtplib.SMTPAuthenticationError:
+        print_status(f"Mail « {subject} » refusé : identifiant ou mot de passe incorrect pour {e.get('user')} "
+                     "(il faut le mot de passe d'appareil / d'application / jeton SMTP, pas celui du compte). "
+                     "./start.sh --no-tmux nba-watch --setup-mail", "error")
+        return False
     except (smtplib.SMTPException, OSError) as ex:
         print_status(f"Échec de l'envoi du mail « {subject} » : {ex}", "error")
         return False
@@ -402,6 +407,23 @@ def run_pass(cfg, state, dest, dry_run=False):
 
 
 # ---------------------------------------------------------------- commands
+# Mail providers offered by --setup-mail: (name, SMTP host, port, help).
+MAIL_PROVIDERS = [
+    ("Infomaniak (Suisse, gratuit : adresse @ik.me / @etik.com / @ikmail.com)", "mail.infomaniak.com", 587,
+     "Compte gratuit « my kSuite » sur infomaniak.com. Puis, dans my kSuite : ⋮ à côté de l'adresse → "
+     "paramètres de l'adresse → « Gérer le mot de passe » → créer un mot de passe d'appareil (affiché une "
+     "seule fois) : c'est lui qu'il faut donner ici, pas le mot de passe du compte."),
+    ("Proton Mail (Suisse, payant + adresse sur votre propre domaine)", "smtp.protonmail.ch", 587,
+     "Proton ne permet l'envoi SMTP qu'avec une offre payante ET une adresse sur votre domaine (pas @proton.me "
+     "ni @pm.me). Settings → IMAP/SMTP → SMTP tokens → créer un jeton : c'est le mot de passe à donner ici."),
+    ("Gmail", "smtp.gmail.com", 587,
+     "Validation en 2 étapes activée, puis myaccount.google.com/apppasswords → mot de passe d'application "
+     "(16 lettres) : c'est lui qu'il faut donner ici."),
+    ("Autre (Posteo, mailbox.org, OVH, votre FAI…)", "", 587,
+     "Serveur SMTP, port et identifiants indiqués par votre fournisseur."),
+]
+
+
 def setup_mail(cfg, path):
     e = cfg["email"]
 
@@ -412,16 +434,24 @@ def setup_mail(cfg, path):
         return value.strip() or current
 
     print_separator(title="ENVOI DES MAILS")
-    print_status("Le plus simple : une adresse Gmail dédiée au serveur, avec un « mot de passe d'application » "
-                 "(myaccount.google.com/apppasswords, la validation en 2 étapes doit être activée).", "info")
-    e["user"] = ask("Adresse d'envoi (ex. mon.serveur@gmail.com)", e.get("user") or "")
-    e["password"] = ask("Mot de passe d'application (16 lettres, espaces sans importance)", e.get("password") or "", secret=True).replace(" ", "")
+    print("  Fournisseur de l'adresse d'envoi (une adresse dédiée au serveur, conseillé) :")
+    for i, (name, *_rest) in enumerate(MAIL_PROVIDERS, 1):
+        print(f"   {i}. {name}")
+    current = next((i for i, p in enumerate(MAIL_PROVIDERS, 1) if p[1] and p[1] == e.get("smtp_host")), 1)
+    choice = ask("Choix", str(current))
+    _name, host, port, help_text = MAIL_PROVIDERS[int(choice) - 1 if choice.isdigit() and 1 <= int(choice) <= len(MAIL_PROVIDERS) else 0]
+    print_status(help_text, "info")
+    if not host:
+        host = ask("Serveur SMTP (ex. smtp.exemple.com)", e.get("smtp_host") or "")
+        port = int(ask("Port SMTP (587 = STARTTLS, 465 = SSL)", str(e.get("smtp_port") or 587)))
+    e["smtp_host"], e["smtp_port"] = host, port
+    e["user"] = ask("Adresse d'envoi (identifiant SMTP)", e.get("user") or "")
+    password = ask("Mot de passe (d'appareil / d'application / jeton SMTP)", e.get("password") or "", secret=True)
+    e["password"] = password.replace(" ", "") if host == "smtp.gmail.com" else password
     e["to"] = ask("Adresse qui reçoit les mails", e.get("to") if isinstance(e.get("to"), str) else ", ".join(e.get("to") or []))
-    e["smtp_host"] = ask("Serveur SMTP", e.get("smtp_host") or "smtp.gmail.com")
-    e["smtp_port"] = int(ask("Port SMTP (587 = STARTTLS, 465 = SSL)", str(e.get("smtp_port") or 587)))
     e["from"] = e.get("from") or ""
     save_config(path, cfg)
-    print_status(f"Enregistré dans {path}. Test : python main.py nba-watch --test-mail", "success")
+    print_status(f"Enregistré dans {path} (serveur {host}:{port}). Test : ./start.sh --no-tmux nba-watch --test-mail", "success")
 
 
 def show_list(cfg, state):

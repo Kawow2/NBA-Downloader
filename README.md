@@ -179,7 +179,16 @@ Toutes les **heures pile**, le serveur cherche le dernier match de chaque équip
 ./install-watch.sh                                        # timer systemd : un passage toutes les heures pile
 ```
 
-**Mail** : le plus simple est une adresse **Gmail dédiée** au serveur. Il faut activer la validation en 2 étapes sur ce compte, puis créer un **mot de passe d'application** sur https://myaccount.google.com/apppasswords : c'est lui qu'on donne à `--setup-mail`, pas le mot de passe du compte. Un autre fournisseur fonctionne aussi : changez le serveur et le port SMTP (587 = STARTTLS, 465 = SSL).
+**Mail** : utilisez une adresse dédiée au serveur. `--setup-mail` propose :
+
+| Fournisseur | Prix | Mot de passe à donner (jamais celui du compte) |
+| --- | --- | --- |
+| **Infomaniak** (Suisse, indépendant), adresse `@ik.me` / `@etik.com` / `@ikmail.com` | **gratuit** (compte « my kSuite », 500 mails / jour) | mot de passe d'appareil : my kSuite → ⋮ à côté de l'adresse → paramètres → « Gérer le mot de passe » |
+| **Proton Mail** (Suisse) | **payant**, et seulement avec une adresse sur **votre propre domaine** (pas `@proton.me` / `@pm.me`) | jeton SMTP : Settings → IMAP/SMTP → SMTP tokens |
+| Gmail | gratuit | mot de passe d'application (validation en 2 étapes, puis myaccount.google.com/apppasswords) |
+| Autre (Posteo, mailbox.org, OVH, FAI…) | selon le fournisseur | serveur SMTP, port (587 = STARTTLS, 465 = SSL) et identifiants du fournisseur |
+
+L'adresse qui **reçoit** les mails peut être n'importe laquelle (votre Proton, par exemple).
 
 ### Commandes
 
