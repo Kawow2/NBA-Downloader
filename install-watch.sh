@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Installe le passage automatique « nba-watch » toutes les heures pile
-# (timer systemd), qui télécharge les nouveaux matchs des équipes suivies.
+# Installe le passage automatique « nba-watch » toutes les heures pile, de
+# HEURE_DEBUT (8 h) à 23 h (timer systemd), qui télécharge les nouveaux
+# matchs des équipes suivies. Une équipe dont le match du jour a été trouvé
+# n'est plus cherchée avant le lendemain.
 #
 #   ./install-watch.sh               installe / met à jour et active le timer
 #   ./install-watch.sh --uninstall   l'arrête et le supprime
@@ -9,6 +11,10 @@
 # À lancer avec votre utilisateur habituel (pas root) : sudo est demandé
 # pour écrire dans /etc/systemd/system. Le programme tourne ensuite avec
 # votre utilisateur, depuis ce dossier. Log : logs/nba-watch.log
+
+# Première recherche de la journée (heure pile), puis toutes les heures
+# jusqu'à 23 h. Après un changement : relancer ./install-watch.sh
+HEURE_DEBUT=8
 
 set -e
 cd "$(dirname "$0")"
@@ -20,7 +26,7 @@ RUN_USER="${SUDO_USER:-$USER}"
 
 if ! command -v systemctl >/dev/null 2>&1; then
     echo "systemd introuvable. Avec cron à la place (crontab -e), ajoutez :"
-    echo "0 * * * * $DIR/start.sh --no-tmux nba-watch >> $DIR/logs/nba-watch.log 2>&1"
+    echo "0 $HEURE_DEBUT-23 * * * $DIR/start.sh --no-tmux nba-watch >> $DIR/logs/nba-watch.log 2>&1"
     exit 1
 fi
 
@@ -78,10 +84,10 @@ EOF
 
 sudo tee "$TIMER" >/dev/null <<EOF
 [Unit]
-Description=NBA-Downloader : vérification toutes les heures pile
+Description=NBA-Downloader : vérification toutes les heures pile, de ${HEURE_DEBUT} h à 23 h
 
 [Timer]
-OnCalendar=*-*-* *:00:00
+OnCalendar=*-*-* ${HEURE_DEBUT}..23:00:00
 AccuracySec=1s
 # Serveur éteint à l'heure pile : le passage est fait au redémarrage.
 Persistent=true
@@ -95,6 +101,7 @@ sudo systemctl enable --now "$NAME.timer"
 echo
 systemctl list-timers "$NAME.timer" --all
 echo
-echo "✅ Installé : un passage toutes les heures pile, avec l'utilisateur $RUN_USER."
+echo "✅ Installé : un passage toutes les heures pile de ${HEURE_DEBUT} h à 23 h, avec l'utilisateur $RUN_USER."
+echo "   (une équipe dont le match du jour est trouvé n'est plus cherchée avant le lendemain)"
 echo "   Lancer un passage maintenant : sudo systemctl start $NAME.service"
 echo "   Suivre le log               : tail -f $DIR/logs/nba-watch.log"

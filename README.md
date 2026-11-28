@@ -55,7 +55,7 @@ Si Windows refuse d'exécuter le script : `Set-ExecutionPolicy -Scope CurrentUse
 | `python main.py` | menu Anime / NBA / Films & Séries |
 | `python main.py anime [options]` | directement les animes (`--search`, `--url`, `--episodes`... voir plus bas) |
 | `python main.py nba [options]` | directement la NBA (`--url`, `--quality`, `--threads`... voir plus bas) |
-| `python main.py nba-watch [options]` | nouveaux matchs des équipes suivies, téléchargés tout seuls toutes les heures + mail (voir « Surveillance automatique ») |
+| `python main.py nba-watch [options]` | nouveaux matchs des équipes suivies, téléchargés tout seuls (chaque heure de 8 h à 23 h) + mail (voir « Surveillance automatique ») |
 | `python main.py films [options]` | directement les films & séries (`--search`, `--url`, `--season`, `--episodes`... voir plus bas) |
 | `python main.py --set-anime-dir DOSSIER` | dossier par défaut des animes |
 | `python main.py --set-nba-dir DOSSIER` | dossier par défaut de la NBA |
@@ -161,7 +161,9 @@ Sans `--auto`, `--search` trouve le match de la même façon puis pose les quest
 
 ## Surveillance automatique : nouveaux matchs des équipes suivies + mail
 
-Toutes les **heures pile**, le serveur cherche le dernier match de chaque équipe suivie et le compare au dernier match **mémorisé** pour elle. Si c'est un autre match, il le **télécharge tout seul** (comme `--auto` : 1er serveur, toutes les parties, rien sous 1 Go), puis envoie le mail **« nouveau match Knicks téléchargé »**.
+Chaque jour à partir de **8 h**, puis toutes les **heures pile** jusqu'à 23 h, le serveur cherche le dernier match de chaque équipe suivie et le compare au dernier match **mémorisé** pour elle. Si c'est un autre match, il le **télécharge tout seul** (comme `--auto` : 1er serveur, toutes les parties, rien sous 1 Go), puis envoie le mail **« nouveau match Knicks téléchargé »**.
+
+- **Une fois le match du jour trouvé** pour une équipe, elle n'est **plus cherchée avant le lendemain** 8 h. Quand toutes les équipes ont le leur, les passages suivants de la journée ne font plus rien (pas même une visite du site). L'heure de départ se change avec `HEURE_DEBUT=8` en haut de `install-watch.sh`, puis en relançant `./install-watch.sh`.
 
 - **Équipe ajoutée** : son match du moment est seulement mémorisé, pas téléchargé. Ce sont les matchs **suivants** qui le sont.
 - **Match entre deux équipes suivies** (Knicks contre Lakers) : téléchargé une seule fois, avec **un seul mail** (« nouveau match Knicks et Lakers téléchargé »).
@@ -176,7 +178,7 @@ Toutes les **heures pile**, le serveur cherche le dernier match de chaque équip
 ./start.sh --no-tmux nba-watch --setup-mail               # adresse d'envoi, mot de passe d'application, destinataire
 ./start.sh --no-tmux nba-watch --test-mail                # vérifie la réception
 ./start.sh --no-tmux nba-watch --dry-run                  # ce qui serait fait, sans rien télécharger
-./install-watch.sh                                        # timer systemd : un passage toutes les heures pile
+./install-watch.sh                                        # timer systemd : un passage chaque heure pile de 8 h à 23 h
 ```
 
 **Mail** : utilisez une adresse dédiée au serveur. `--setup-mail` propose :
@@ -209,7 +211,7 @@ L'adresse qui **reçoit** les mails peut être n'importe laquelle (votre Proton,
 | `tail -f logs/nba-watch.log` | suivre le log (date et heure sur chaque ligne) |
 | `./install-watch.sh --uninstall` | supprimer le timer |
 
-Sans systemd, avec cron (`crontab -e`) : `0 * * * * /chemin/NBA-Downloader/start.sh --no-tmux nba-watch >> /chemin/NBA-Downloader/logs/nba-watch.log 2>&1`
+Sans systemd, avec cron (`crontab -e`) : `0 8-23 * * * /chemin/NBA-Downloader/start.sh --no-tmux nba-watch >> /chemin/NBA-Downloader/logs/nba-watch.log 2>&1`
 
 ### Fichiers (dans le dossier du programme, jamais envoyés sur git)
 

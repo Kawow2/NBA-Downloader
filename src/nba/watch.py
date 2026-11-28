@@ -1,7 +1,7 @@
 """nba-watch : surveillance automatique des matchs NBA.
 
-Un passage (lancé toutes les heures pile par le timer systemd installé par
-install-watch.sh, ou par cron) :
+Un passage (lancé toutes les heures pile de 8 h à 23 h par le timer systemd
+installé par install-watch.sh, ou par cron) :
 
   1. pour chaque équipe suivie, cherche son dernier match sur le site ;
   2. le compare au dernier match mémorisé pour cette équipe
@@ -10,6 +10,8 @@ install-watch.sh, ou par cron) :
      parties, rien sous 1 Go), puis mail « nouveau match <équipe> téléchargé ».
      Un match entre deux équipes suivies n'est téléchargé qu'une fois, avec
      un seul mail pour les deux.
+  4. une fois le match du jour d'une équipe trouvé, elle n'est plus cherchée
+     avant le lendemain.
 
 Une équipe ajoutée est d'abord seulement mémorisée (son match actuel n'est
 pas téléchargé) : seuls les matchs suivants le sont. Un téléchargement raté
@@ -245,7 +247,7 @@ def _teams_label(teams):
 
 
 # ---------------------------------------------------------------- one pass
-def _record(team, game, path=None):
+def _record(team, game, path=None, found=False):
     return {
         "team": team,
         "url": game.url,
@@ -253,7 +255,15 @@ def _record(team, game, path=None):
         "date": game.date.isoformat() if game.date else None,
         "saved_at": _now().isoformat(),
         "path": path,
+        # Day a new game was found (downloaded): the team is not searched
+        # again until the next day.
+        "found_on": _now().date().isoformat() if found else None,
     }
+
+
+def _found_today(state, team):
+    known = state["teams"].get(team_key(team)) or {}
+    return known.get("found_on") == _now().date().isoformat()
 
 
 def _older_than_known(game, known):
@@ -280,6 +290,13 @@ def run_pass(cfg, state, dest, dry_run=False):
     if not teams:
         print_status("Aucune équipe suivie : python main.py nba-watch --add \"Knicks\"", "error")
         return 1
+    done_today = [t for t in teams if _found_today(state, t)]
+    if done_today:
+        print_status(f"Match du jour déjà trouvé pour {_teams_label(done_today)} : plus de recherche avant demain.", "info")
+    teams = [t for t in teams if t not in done_today]
+    if not teams:
+        print_status("Toutes les équipes ont leur match du jour : rien à faire jusqu'à demain.", "success")
+        return 0
     apply_settings()
     site = Site(interactive=False)
     print_status(f"Équipes suivies : {', '.join(teams)} · dossier : {dest}" + (" · SIMULATION (--dry-run)" if dry_run else ""), "info")
@@ -370,7 +387,7 @@ def run_pass(cfg, state, dest, dry_run=False):
         if status in ("downloaded", "present"):
             path = (result.get("paths") or [None])[0]
             for team in game_teams:
-                state["teams"][team_key(team)] = _record(team, game, path)
+                state["teams"][team_key(team)] = _record(team, game, path, found=True)
             state["pending"].pop(url, None)
             save_state(state)
             if status == "present":
@@ -461,6 +478,9 @@ def show_list(cfg, state):
         print("  (aucune)")
     for t in teams:
         known = state["teams"].get(team_key(t))
+        if _found_today(state, t):
+            print(f"  {Colors.BOLD}{t}{Colors.ENDC} : match du jour trouvé ({known.get('title')}) : plus de recherche avant demain")
+            continue
         last = f"{known.get('title')} (mémorisé le {known.get('saved_at')})" if known and known.get("url") else \
             "rien de mémorisé : le prochain passage mémorise son dernier match" if not known else \
             "le prochain passage retélécharge son dernier match"
@@ -532,7 +552,7 @@ def main(argv, default_dir=None):
             for url, p in list(state["pending"].items()):
                 if key in map(team_key, p.get("teams", [])) or url == known.get("url"):
                     del state["pending"][url]
-            known["url"], known["date"] = None, None
+            known["url"], known["date"], known["found_on"] = None, None, None
             print_status(f"« {t} » : le prochain passage téléchargera son dernier match.", "success")
         save_state(state)
         return 0
