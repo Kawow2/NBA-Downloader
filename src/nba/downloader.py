@@ -386,7 +386,8 @@ def _download_with_ytdlp(embed_url, out_path, page_url, origin=None):
         "overwrites": True,
         "quiet": True,
         "no_warnings": True,
-        "noprogress": False,
+        # No terminal (nba-watch, log file): no progress line every second.
+        "noprogress": not sys.stdout.isatty(),
     }
     print_status("Téléchargement avec yt-dlp...", "loading")
     info, error = None, None

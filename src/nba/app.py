@@ -279,16 +279,20 @@ def file_name(game, dest, section, listed, auto=False):
 
 
 def process_game(site, url, cli_dest, listed=None, auto=False):
+    """Download one game. Returns a dict: status "downloaded" (paths =
+    the new files), "present" (already there) or "failed" (reason), plus
+    the game's title - used by nba-watch to know what happened."""
     print_status("Analyse de la page du match...", "loading")
     game, servers = site.fetch_game(url)
     if not game:
-        return
+        return {"status": "failed", "reason": "page du match illisible", "title": None, "paths": []}
+    result = {"title": game.title, "paths": []}
     print(f"\n{Colors.BOLD}{Colors.OKGREEN}🏀 {game.title}{Colors.ENDC}"
           + (f"  {Colors.OKCYAN}({game.date.strftime('%d/%m/%Y')}){Colors.ENDC}" if game.date else ""))
     if not servers:
         print_status("Aucun lecteur vidéo trouvé sur cette page.", "error")
         print_status("Relancez avec --debug et envoyez le contenu du dossier ./debug pour adapter le parseur.", "info")
-        return
+        return {**result, "status": "failed", "reason": "aucun lecteur vidéo sur la page du match"}
 
     if auto:
         # Hands-free: first game on the page, first server, every part, the
@@ -300,7 +304,7 @@ def process_game(site, url, cli_dest, listed=None, auto=False):
         problem = folder_problem(dest)
         if problem:
             print_status(problem, "error")
-            return
+            return {**result, "status": "failed", "reason": problem}
         print_status(f"Automatique : serveur « {server.name} », "
                      f"{len(picked)} partie{'s' if len(picked) > 1 else ''}, dossier {dest}", "info")
     else:
@@ -315,7 +319,7 @@ def process_game(site, url, cli_dest, listed=None, auto=False):
     if os.path.exists(final_path):
         print_status(f"Déjà présent : {final_path}", "success")
         add_game_thumbnails([final_path])  # games downloaded before thumbnails existed
-        return
+        return {**result, "status": "present", "paths": [final_path]}
     can_merge = check_ffmpeg_installed()
     if len(picked) > 1 and not can_merge:
         print_status(f"ffmpeg est nécessaire pour fusionner les parties : {ffmpeg_install_command()}. "
@@ -386,6 +390,13 @@ def process_game(site, url, cli_dest, listed=None, auto=False):
             print_status(f"{too_small} serveur(s) écarté(s) : moins de 1 Go.", "info")
         print_status("Relancez le même match plus tard : les parties déjà téléchargées sont gardées.", "info")
     clean_temp_files(folder, stem, keep_own=bool(failed), ask=not auto)
+    if not failed:
+        return {**result, "status": "downloaded", "paths": done}
+    if too_small == len(attempts):
+        reason = "aucun serveur ne propose ce match en plus de 1 Go (résumé ou extraits seulement ?)"
+    else:
+        reason = f"{failed} partie(s) impossible(s) à télécharger" + (f", {too_small} serveur(s) sous 1 Go" if too_small else "")
+    return {**result, "status": "failed", "reason": reason}
 
 
 def _hours(seconds):
@@ -497,6 +508,13 @@ def clean_temp_files(folder, stem, keep_own=False, ask=True):
         print_status(f"{removed} fichier(s) supprimé(s).", "success")
 
 
+def apply_settings():
+    """Quality cap and parallel downloads from the saved settings."""
+    quality = str(get_setting("nba_quality") or "1080")
+    configure(max_height=None if quality == "best" else int(quality),
+              threads=get_setting("nba_threads") or 32)
+
+
 def main():
     global _default_dir_override
     parser = argparse.ArgumentParser(prog="main.py nba",
@@ -537,9 +555,7 @@ def main():
         set_setting("nba_quality", args.quality)
     if args.threads:
         set_setting("nba_threads", args.threads)
-    quality = str(get_setting("nba_quality") or "1080")
-    configure(max_height=None if quality == "best" else int(quality),
-              threads=get_setting("nba_threads") or 32)
+    apply_settings()
 
     site = Site(debug=args.debug)
     banner(site)

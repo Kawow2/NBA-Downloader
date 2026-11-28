@@ -55,6 +55,7 @@ Si Windows refuse d'exécuter le script : `Set-ExecutionPolicy -Scope CurrentUse
 | `python main.py` | menu Anime / NBA / Films & Séries |
 | `python main.py anime [options]` | directement les animes (`--search`, `--url`, `--episodes`... voir plus bas) |
 | `python main.py nba [options]` | directement la NBA (`--url`, `--quality`, `--threads`... voir plus bas) |
+| `python main.py nba-watch [options]` | nouveaux matchs des équipes suivies, téléchargés tout seuls toutes les heures + mail (voir « Surveillance automatique ») |
 | `python main.py films [options]` | directement les films & séries (`--search`, `--url`, `--season`, `--episodes`... voir plus bas) |
 | `python main.py --set-anime-dir DOSSIER` | dossier par défaut des animes |
 | `python main.py --set-nba-dir DOSSIER` | dossier par défaut de la NBA |
@@ -157,6 +158,55 @@ python main.py nba --url "https://basketball-video.com/..." --auto   # ce match,
 ```
 
 Sans `--auto`, `--search` trouve le match de la même façon puis pose les questions habituelles (serveur, parties, chemin), sans la règle des 1 Go. En automatique, si le premier serveur échoue, le match est quand même repris en entier depuis le serveur suivant, et les fichiers temporaires d'anciens téléchargements sont gardés au lieu de demander s'il faut les supprimer.
+
+## Surveillance automatique : nouveaux matchs des équipes suivies + mail
+
+Toutes les **heures pile**, le serveur cherche le dernier match de chaque équipe suivie et le compare au dernier match **mémorisé** pour elle. Si c'est un autre match, il le **télécharge tout seul** (comme `--auto` : 1er serveur, toutes les parties, rien sous 1 Go), puis envoie le mail **« nouveau match Knicks téléchargé »**.
+
+- **Équipe ajoutée** : son match du moment est seulement mémorisé, pas téléchargé. Ce sont les matchs **suivants** qui le sont.
+- **Match entre deux équipes suivies** (Knicks contre Lakers) : téléchargé une seule fois, avec **un seul mail** (« nouveau match Knicks et Lakers téléchargé »).
+- **Téléchargement raté** (pas encore de version complète de plus de 1 Go, serveurs en panne) : le match n'est pas mémorisé, il est retenté toutes les heures. Un mail d'alerte part après **3 échecs**, et le match est **abandonné** après 24 échecs (mail aussi).
+- **Mail d'alerte** aussi quand **Cloudflare** bloque le site (il faut alors lancer le programme une fois à la main pour redonner le cookie), quand le **site** ne répond plus, quand le **dossier** est inaccessible (disque externe pas monté ?), ou en cas d'**erreur** inattendue. Une même alerte n'est renvoyée qu'au bout de 12 h.
+- Un passage ne démarre pas tant que le précédent télécharge encore.
+
+### Installation
+
+```bash
+./start.sh --no-tmux nba-watch --add "Knicks" "Lakers"    # équipes suivies (même recherche que --search)
+./start.sh --no-tmux nba-watch --setup-mail               # adresse d'envoi, mot de passe d'application, destinataire
+./start.sh --no-tmux nba-watch --test-mail                # vérifie la réception
+./start.sh --no-tmux nba-watch --dry-run                  # ce qui serait fait, sans rien télécharger
+./install-watch.sh                                        # timer systemd : un passage toutes les heures pile
+```
+
+**Mail** : le plus simple est une adresse **Gmail dédiée** au serveur. Il faut activer la validation en 2 étapes sur ce compte, puis créer un **mot de passe d'application** sur https://myaccount.google.com/apppasswords : c'est lui qu'on donne à `--setup-mail`, pas le mot de passe du compte. Un autre fournisseur fonctionne aussi : changez le serveur et le port SMTP (587 = STARTTLS, 465 = SSL).
+
+### Commandes
+
+| Commande (`./start.sh --no-tmux nba-watch ...`) | Rôle |
+| --- | --- |
+| *(rien)* | un passage (c'est ce que lance le timer) |
+| `--add ÉQUIPE...` / `--remove ÉQUIPE...` | ajoute / retire des équipes suivies |
+| `--list` | équipes suivies, derniers matchs mémorisés, matchs en attente, réglage des mails |
+| `--dry-run` | montre ce qui serait fait : rien n'est téléchargé, mémorisé ni envoyé |
+| `--redownload ÉQUIPE` | oublie le dernier match mémorisé : le prochain passage le (re)télécharge, avec le mail (pratique pour tester) |
+| `--setup-mail` / `--test-mail` | règle l'envoi des mails / envoie un mail de test |
+| `--dest DOSSIER` | dossier de destination (sinon `dest` de la configuration, sinon le dossier NBA du programme) |
+
+| Timer | |
+| --- | --- |
+| `./install-watch.sh --status` | état du timer, prochain passage |
+| `sudo systemctl start nba-watch.service` | lancer un passage tout de suite |
+| `tail -f logs/nba-watch.log` | suivre le log (date et heure sur chaque ligne) |
+| `./install-watch.sh --uninstall` | supprimer le timer |
+
+Sans systemd, avec cron (`crontab -e`) : `0 * * * * /chemin/NBA-Downloader/start.sh --no-tmux nba-watch >> /chemin/NBA-Downloader/logs/nba-watch.log 2>&1`
+
+### Fichiers (dans le dossier du programme, jamais envoyés sur git)
+
+- `nba-watch.json` : la configuration, lisible seulement par vous (elle contient le mot de passe du mail). Modèle : `nba-watch.example.json`. Réglages : `teams`, `dest`, `failure_alert_after` (3), `max_attempts` (24), `alert_every_hours` (12), `email`.
+- `nba-watch-state.json` : les derniers matchs mémorisés par équipe et les matchs en attente.
+- `logs/nba-watch.log` : le log, raccourci automatiquement au-delà de 10 Mo.
 
 ## Miniatures sans spoiler
 

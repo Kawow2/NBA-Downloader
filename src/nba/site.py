@@ -257,13 +257,17 @@ def _server_label(label):
 
 
 class Site:
-    def __init__(self, base_url=None, debug=False):
+    def __init__(self, base_url=None, debug=False, interactive=True):
         self.base = (base_url or get_setting("nba_site_url") or DEFAULT_SITE_URL).rstrip("/")
         self.host = urlparse(self.base).hostname or ""
         self.debug = debug
         self.session = requests.Session()
         self._setup_session()
         self._cf_prompted = False
+        # interactive=False (nba-watch, nobody at the keyboard): a Cloudflare
+        # challenge is never asked about, only flagged here for the caller.
+        self.interactive = interactive
+        self.cloudflare_blocked = False
 
     # ------------------------------------------------------------------ HTTP
     def _setup_session(self):
@@ -316,6 +320,11 @@ class Site:
             self.last_status = resp.status_code
             if self._is_cloudflare_challenge(resp) and attempt == 0 and not self._cf_prompted and self._is_own_host(url):
                 self._cf_prompted = True
+                if not self.interactive:
+                    self.cloudflare_blocked = True
+                    print_status(f"{self.host} est protégé par Cloudflare : cookie cf_clearance à renouveler "
+                                 "(lancez le programme à la main une fois : il vous le demandera).", "error")
+                    return None
                 self._ask_cloudflare_cookie()
                 continue
             if resp.status_code >= 400:
