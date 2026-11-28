@@ -50,7 +50,7 @@ chmod +x start.sh
 # que le premier passage automatique passe son temps à installer.
 ./start.sh --no-tmux nba-watch --list
 
-if [ ! -s nba-watch.json ] || ! grep -q '"teams": *\[ *"' nba-watch.json; then
+if ! .venv/bin/python -c 'import json, sys; sys.exit(0 if json.load(open("nba-watch.json")).get("teams") else 1)' 2>/dev/null; then
     echo
     echo "⚠️  Aucune équipe suivie pour l'instant : ./start.sh --no-tmux nba-watch --add \"Knicks\""
 fi
