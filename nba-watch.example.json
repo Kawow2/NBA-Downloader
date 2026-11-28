@@ -1,0 +1,15 @@
+{
+  "teams": ["Knicks", "Lakers"],
+  "dest": "",
+  "failure_alert_after": 3,
+  "max_attempts": 24,
+  "alert_every_hours": 12,
+  "email": {
+    "to": "moi@exemple.com",
+    "from": "",
+    "smtp_host": "mail.infomaniak.com",
+    "smtp_port": 587,
+    "user": "mon.serveur.plex@ik.me",
+    "password": "mot de passe d'appareil Infomaniak"
+  }
+}

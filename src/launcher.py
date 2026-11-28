@@ -39,6 +39,7 @@ USAGE = """Utilisation :
   python main.py                      menu : Anime, NBA ou Films & Séries (+ réglages)
   python main.py anime [options]      téléchargeur d'animes (python main.py anime --help)
   python main.py nba [options]        téléchargeur NBA (python main.py nba --help)
+  python main.py nba-watch [options]  nouveaux matchs des équipes suivies, en automatique (--help)
   python main.py films [options]      téléchargeur Films & Séries (python main.py films --help)
   python main.py --set-anime-dir DOSSIER   dossier par défaut des animes
   python main.py --set-nba-dir DOSSIER     dossier par défaut de la NBA
@@ -400,6 +401,11 @@ def launch():
         from src.utils.mp4_faststart import fix_folder
         fix_folder(os.path.expanduser(overrides["--faststart"]))
         sys.exit(0)
+
+    if args and args[0].lower() == "nba-watch":
+        # Hourly automatic check of the followed teams (install-watch.sh).
+        from src.nba import watch
+        watch.run(args[1:], default_dir=launcher.configured_dir("nba"))
 
     category = None
     if args and args[0].lower() in ("anime", "nba", "films"):

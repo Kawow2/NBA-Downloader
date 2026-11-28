@@ -61,3 +61,10 @@ src/utils/config/config.json
 
 # HTML pages saved by main.py --debug
 debug/
+
+# nba-watch (install-watch.sh): config with the mail password, memory of the
+# last games, lock and log - local to the server, never commit.
+nba-watch.json
+nba-watch-state.json
+.nba-watch.lock
+logs/
