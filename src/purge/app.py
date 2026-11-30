@@ -1,11 +1,12 @@
 """Purge : libérer de la place dans les bibliothèques Plex.
 
     python main.py purge                 écran de purge à la souris : Films, Séries, Anime, NBA
-    python main.py purge --nba           supprime les matchs NBA téléchargés il y a plus de 15 jours
+    python main.py purge --nba           supprime les matchs NBA téléchargés il y a plus de 3 mois
     python main.py purge --nba --days 30 --dry-run    ce qui serait supprimé, sans rien supprimer
 
-La purge NBA est aussi faite automatiquement une fois par jour par nba-watch
-(réglage « nba_purge_days », 15 par défaut, 0 = jamais).
+La purge NBA est aussi faite automatiquement une fois par semaine par
+nba-watch, avec un mail listant les matchs supprimés (réglage
+« nba_purge_days », 90 jours par défaut, 0 = jamais).
 """
 import argparse
 import os
@@ -15,7 +16,14 @@ from src.var import Colors, print_status
 from src.utils.config.config import get_setting
 from src.purge import library as lib
 
-DEFAULT_NBA_DAYS = 15
+DEFAULT_NBA_DAYS = 90
+
+
+def days_label(days):
+    """90 -> « 3 mois », 15 -> « 15 jours »."""
+    if days >= 30 and days % 30 == 0:
+        return f"{days // 30} mois"
+    return f"{days} jour" + ("s" if days > 1 else "")
 
 
 def nba_purge_days():
@@ -30,17 +38,21 @@ def nba_purge_days():
 def purge_nba(root, days, dry_run=False, ask=False):
     """Supprime les matchs téléchargés il y a plus de `days` jours (vidéo,
     parties, miniature) et les fichiers temporaires de plus de 2 jours.
-    Retourne le nombre d'octets libérés."""
+    Retourne {"games": [(nom, taille, date du fichier)] supprimés,
+    "freed": octets libérés, "errors": [...]}."""
+    result = {"games": [], "freed": 0, "errors": []}
     if not root or not os.path.isdir(root):
-        print_status(f"Purge NBA : dossier introuvable ({root or 'aucun dossier NBA réglé'}).", "warning")
-        return 0
+        msg = f"dossier NBA introuvable ({root or 'aucun dossier NBA réglé'})"
+        print_status(f"Purge NBA : {msg}.", "warning")
+        result["errors"].append(msg)
+        return result
     games = lib.old_nba_games(root, days)
     temps = lib.temp_files([root], older_than_days=2)
     if not games and not temps:
-        print_status(f"Purge NBA : aucun match téléchargé il y a plus de {days} jours.", "info")
-        return 0
+        print_status(f"Purge NBA : aucun match téléchargé il y a plus de {days_label(days)}.", "info")
+        return result
     total = sum(g.size for g in games) + sum(lib.measure(p)[0] for p in temps)
-    print_status(f"Purge NBA : {len(games)} match(s) téléchargé(s) il y a plus de {days} jours"
+    print_status(f"Purge NBA : {len(games)} match(s) téléchargé(s) il y a plus de {days_label(days)}"
                  + (f", {len(temps)} fichier(s) temporaire(s)" if temps else "")
                  + f" — {lib.human_size(total)}", "info")
     for g in games:
@@ -49,7 +61,7 @@ def purge_nba(root, days, dry_run=False, ask=False):
         print(f"   {Colors.DIM}- {os.path.basename(p)} (temporaire){Colors.ENDC}")
     if dry_run:
         print_status("SIMULATION : rien n'a été supprimé.", "info")
-        return 0
+        return result
     if ask:
         try:
             answer = input(f"{Colors.BOLD}Supprimer définitivement ? (o/N) : {Colors.ENDC}").strip().lower()
@@ -57,13 +69,23 @@ def purge_nba(root, days, dry_run=False, ask=False):
             answer = ""
         if answer not in ("o", "oui", "y", "yes"):
             print_status("Rien n'a été supprimé.", "info")
-            return 0
-    paths = [p for g in games for p in g.paths] + temps
-    freed, errors = lib.delete_paths(paths, [root])
-    for e in errors:
+            return result
+    # Match par match : la liste (et le mail de nba-watch) ne contient que
+    # ce qui a vraiment été supprimé.
+    for g in games:
+        freed, errors = lib.delete_paths(g.paths, [root])
+        result["freed"] += freed
+        result["errors"] += errors
+        if not errors:
+            result["games"].append((g.label, g.size, g.mtime))
+    freed, errors = lib.delete_paths(temps, [root])
+    result["freed"] += freed
+    result["errors"] += errors
+    for e in result["errors"]:
         print_status(f"Pas supprimé : {e}", "warning")
-    print_status(f"Purge NBA : {lib.human_size(freed)} libérés.", "success")
-    return freed
+    print_status(f"Purge NBA : {len(result['games'])} match(s) supprimé(s), "
+                 f"{lib.human_size(result['freed'])} libérés.", "success")
+    return result
 
 
 def _tabs(folders):

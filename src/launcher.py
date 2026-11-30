@@ -43,7 +43,7 @@ USAGE = """Utilisation :
   python main.py nba-watch [options]  nouveaux matchs des équipes suivies, en automatique (--help)
   python main.py films [options]      téléchargeur Films & Séries (python main.py films --help)
   python main.py purge                libérer de la place : écran à la souris (Films, Séries, Anime, NBA)
-  python main.py purge --nba          supprime les matchs NBA téléchargés il y a plus de 15 jours (--help)
+  python main.py purge --nba          supprime les matchs NBA téléchargés il y a plus de 3 mois (--help)
   python main.py --set-anime-dir DOSSIER   dossier par défaut des animes
   python main.py --set-nba-dir DOSSIER     dossier par défaut de la NBA
   python main.py --set-films-dir DOSSIER   dossier par défaut des films & séries
@@ -222,10 +222,10 @@ class Launcher:
             print(f"  15. Films : sous-titres — recalage fps        : "
                   f"{films_subfps + ' fps' if films_subfps else '(aucun)'}")
             print("  16. Optimiser/réparer les .mp4 déjà téléchargés (lecture immédiate dans Plex, son cassé)")
-            from src.purge.app import nba_purge_days
+            from src.purge.app import nba_purge_days, days_label
             days = nba_purge_days()
             print(f"  17. NBA   : suppression auto des matchs après : "
-                  f"{str(days) + ' jours' if days else 'jamais'}")
+                  f"{days_label(days) if days else 'jamais'} (vérifié chaque semaine)")
             print("   0. Retour")
             choice = _ask("Choix : ").strip()
             if choice in ("", "0", "q"):
@@ -315,12 +315,12 @@ class Launcher:
                         fix_folder(self.folder(category))
             elif choice == "17":
                 print(f"  {Colors.DIM}Les matchs NBA téléchargés il y a plus de N jours sont supprimés une fois par "
-                      f"jour par nba-watch (ou par : python main.py purge --nba). 0 = jamais.{Colors.ENDC}")
-                typed = _ask("Nombre de jours (Entrée = 15, 0 = jamais) : ").strip() or "15"
+                      f"semaine par nba-watch, avec un mail (ou : python main.py purge --nba). 0 = jamais.{Colors.ENDC}")
+                typed = _ask("Nombre de jours (Entrée = 90 = 3 mois, 0 = jamais) : ").strip() or "90"
                 if typed.isdigit() and int(typed) <= 3650:
                     self.set_setting("nba_purge_days", int(typed))
                     print(f"  {Colors.OKGREEN}✅ Suppression auto : "
-                          f"{typed + ' jours' if int(typed) else 'désactivée'}{Colors.ENDC}")
+                          f"{'après ' + days_label(int(typed)) if int(typed) else 'désactivée'}{Colors.ENDC}")
                 else:
                     print(f"  {Colors.FAIL}Nombre invalide.{Colors.ENDC}")
 

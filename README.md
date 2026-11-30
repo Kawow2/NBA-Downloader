@@ -59,7 +59,7 @@ Si Windows refuse d'exécuter le script : `Set-ExecutionPolicy -Scope CurrentUse
 | `python main.py nba-watch [options]` | nouveaux matchs des équipes suivies, téléchargés tout seuls (chaque heure de 8 h à 23 h) + mail (voir « Surveillance automatique ») |
 | `python main.py films [options]` | directement les films & séries (`--search`, `--url`, `--season`, `--episodes`... voir plus bas) |
 | `python main.py purge` | libérer de la place : écran à la souris pour supprimer films, saisons, matchs (voir « Libérer de la place ») |
-| `python main.py purge --nba` | supprime les matchs NBA téléchargés il y a plus de 15 jours |
+| `python main.py purge --nba` | supprime les matchs NBA téléchargés il y a plus de 3 mois |
 | `python main.py --set-anime-dir DOSSIER` | dossier par défaut des animes |
 | `python main.py --set-nba-dir DOSSIER` | dossier par défaut de la NBA |
 | `python main.py --set-films-dir DOSSIER` | dossier par défaut des films & séries |
@@ -82,7 +82,7 @@ Sans `anime`/`nba`/`films`, les options propres à un seul programme (ex. `--qua
 | Films : morceaux téléchargés en parallèle | 32 |
 | Films : qualité max | 1080p |
 | Films : endpoint des lecteurs (avancé) | auto |
-| NBA : suppression auto des matchs après (réglage `17`) | 15 jours (0 = jamais) |
+| NBA : suppression auto des matchs après (réglage `17`) | 90 jours = 3 mois, vérifié chaque semaine (0 = jamais) |
 
 Tout est mémorisé dans `src/utils/config/config.json`. Le réglage `11` optimise les `.mp4` déjà présents dans les trois dossiers.
 
@@ -145,21 +145,25 @@ Sur un serveur de test qui bride chaque connexion comme les hébergeurs : épiso
 
 - **Onglets** Films / Séries / Anime / NBA (clic, ou touches `1`-`4`), avec la place prise par chacun et l'espace libre du disque.
 - **Clic sur une ligne** = cocher / décocher. Une série cochée = toutes ses saisons ; **clic sur ▸** = afficher ses saisons pour n'en choisir que certaines. On peut cocher dans plusieurs onglets avant de supprimer.
-- **Tri** par taille (les plus gros d'abord), nom ou date. Onglet NBA : `[ Cocher > 15 j ]` coche les matchs téléchargés il y a plus de 15 jours.
+- **Tri** par taille (les plus gros d'abord), nom ou date. Onglet NBA : `[ Cocher > 3 mois ]` coche les matchs téléchargés il y a plus de 3 mois.
 - **Supprimer** demande une confirmation avec la liste et le total. La suppression est **définitive** (pas de corbeille). Une série dont toutes les saisons sont cochées est supprimée en entier (affiches, `.match` compris) ; un dossier devenu vide (« Season 2026 ») est retiré, jamais le dossier de la bibliothèque.
 - `[ Temporaires ]` apparaît quand des fichiers de téléchargements interrompus (`.part`, `.ytdl`…) de plus d'un jour traînent.
 - Clavier : ↑ ↓, `Espace` = cocher, → / ← = ouvrir / fermer, `Tab` = onglet suivant, `s` = tri, `d` = supprimer, `q` = quitter.
 
 Plex retire les éléments supprimés au scan suivant (avec « Vider automatiquement la corbeille après chaque analyse », le réglage par défaut).
 
-### NBA : suppression automatique après 15 jours
+### NBA : suppression automatique après 3 mois
 
-Les matchs **téléchargés il y a plus de 15 jours** (date du fichier, pas date du match) sont supprimés avec leurs parties et leur miniature, ainsi que les fichiers temporaires de plus de 2 jours :
+Les matchs **téléchargés il y a plus de 3 mois** (date du fichier, pas date du match) sont supprimés avec leurs parties et leur miniature, ainsi que les fichiers temporaires de plus de 2 jours :
 
-- **automatiquement**, une fois par jour, au premier passage de **nba-watch** (rien à installer de plus) ;
+- **automatiquement, une fois par semaine**, par **nba-watch** (rien à installer de plus), avec un **mail** « NBA : 4 vieux matchs supprimés (21 Go libérés) » qui **liste chaque match supprimé** (taille, date de téléchargement) et l'espace libre restant. Pas de mail quand il n'y avait rien à supprimer ;
 - ou à la main : `python main.py purge --nba` (`--dry-run` = montre sans supprimer, `--days 30` = autre durée, `--yes` = sans confirmation).
 
-La durée se change dans **Réglages → 17** (`0` = jamais). Sans nba-watch, avec cron : `30 7 * * * /chemin/NBA-Downloader/start.sh --no-tmux purge --nba --yes`
+La durée se change dans **Réglages → 17** (en jours : `90` = 3 mois, `0` = jamais). `nba-watch --list` affiche la date de la dernière et de la prochaine purge. Sans nba-watch, avec cron (le lundi, sans mail) : `30 7 * * 1 /chemin/NBA-Downloader/start.sh --no-tmux purge --nba --yes`
+
+### Mail quand le disque est presque plein
+
+À chaque passage de **nba-watch**, l'espace libre des disques des bibliothèques (NBA, Anime, Films & Séries) est vérifié. Sous **50 Go libres**, un mail « Serveur Plex : disque presque plein (38 Go libres) » part, avec la liste de **ce qui prend le plus de place** (films, séries, animes, saisons NBA) pour savoir quoi supprimer avec `./start.sh purge`. Il est renvoyé **au plus une fois par jour** tant que le disque reste presque plein. Seuil : `"disk_alert_free_gb"` dans `nba-watch.json` (`0` = jamais).
 
 ---
 
@@ -211,7 +215,8 @@ Chaque jour à partir de **8 h**, puis toutes les **heures pile** jusqu'à 23 h,
 - **Téléchargement raté** (pas encore de version complète de plus de 1 Go, serveurs en panne) : le match n'est pas mémorisé, il est retenté toutes les heures. Un mail d'alerte part après **3 échecs**, et le match est **abandonné** après 24 échecs (mail aussi).
 - **Mail d'alerte** aussi quand **Cloudflare** bloque le site (il faut alors lancer le programme une fois à la main pour redonner le cookie), quand le **site** ne répond plus, quand le **dossier** est inaccessible (disque externe pas monté ?), ou en cas d'**erreur** inattendue. Une même alerte n'est renvoyée qu'au bout de 12 h.
 - Un passage ne démarre pas tant que le précédent télécharge encore.
-- Au premier passage de la journée, les matchs **téléchargés il y a plus de 15 jours** sont supprimés (voir « Libérer de la place » ; Réglages → 17, `0` = jamais).
+- **Une fois par semaine**, les matchs **téléchargés il y a plus de 3 mois** sont supprimés, avec un mail qui les liste (voir « Libérer de la place » ; Réglages → 17, `0` = jamais).
+- **Mail d'alerte quand le disque est presque plein** (moins de 50 Go libres, une fois par jour au plus ; `disk_alert_free_gb`).
 
 ### Installation
 
@@ -257,7 +262,7 @@ Sans systemd, avec cron (`crontab -e`) : `0 8-23 * * * /chemin/NBA-Downloader/st
 
 ### Fichiers (dans le dossier du programme, jamais envoyés sur git)
 
-- `nba-watch.json` : la configuration, lisible seulement par vous (elle contient le mot de passe du mail). Modèle : `nba-watch.example.json`. Réglages : `teams`, `dest`, `failure_alert_after` (3), `max_attempts` (24), `alert_every_hours` (12), `email`.
+- `nba-watch.json` : la configuration, lisible seulement par vous (elle contient le mot de passe du mail). Modèle : `nba-watch.example.json`. Réglages : `teams`, `dest`, `failure_alert_after` (3), `max_attempts` (24), `alert_every_hours` (12), `disk_alert_free_gb` (50), `email`.
 - `nba-watch-state.json` : les derniers matchs mémorisés par équipe et les matchs en attente.
 - `logs/nba-watch.log` : le log, raccourci automatiquement au-delà de 10 Mo.
 

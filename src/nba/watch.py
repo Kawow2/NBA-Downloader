@@ -13,9 +13,11 @@ installé par install-watch.sh, ou par cron) :
   4. une fois le match du jour d'une équipe trouvé, elle n'est plus cherchée
      avant le lendemain.
 
-Au premier passage de la journée, les matchs téléchargés il y a plus de
-15 jours sont supprimés (réglage « nba_purge_days », 0 = jamais ; voir
-src/purge/app.py).
+Une fois par semaine, les matchs téléchargés il y a plus de 3 mois sont
+supprimés, avec un mail qui les liste (réglage « nba_purge_days », 0 =
+jamais ; voir src/purge/app.py). À chaque passage, mail d'alerte (une fois
+par jour au plus) si un disque des bibliothèques a moins de
+« disk_alert_free_gb » Go libres (50 par défaut, 0 = jamais).
 
 Une équipe ajoutée est d'abord seulement mémorisée (son match actuel n'est
 pas téléchargé) : seuls les matchs suivants le sont. Un téléchargement raté
@@ -68,6 +70,9 @@ DEFAULT_CONFIG = {
     # Une même alerte (Cloudflare, site ou dossier inaccessible, erreur)
     # n'est renvoyée qu'après ce nombre d'heures.
     "alert_every_hours": 12,
+    # Mail quand un disque des bibliothèques (NBA, Anime, Films & Séries) a
+    # moins que ce nombre de Go libres (0 = jamais). Une fois par jour au plus.
+    "disk_alert_free_gb": 50,
     "email": {
         "to": "",
         "from": "",
@@ -223,11 +228,12 @@ def send_mail(cfg, subject, body):
     return True
 
 
-def alert(cfg, state, key, subject, body):
+def alert(cfg, state, key, subject, body, every_hours=None):
     """Problem mail, sent again for the same problem only after
-    alert_every_hours (the watch runs every hour)."""
+    alert_every_hours (the watch runs every hour). body may be a function,
+    only called when the mail is really sent."""
     last = state["alerts"].get(key)
-    every = timedelta(hours=float(cfg.get("alert_every_hours") or 12))
+    every = timedelta(hours=float(every_hours or cfg.get("alert_every_hours") or 12))
     if last:
         try:
             if _now() - datetime.fromisoformat(last) < every:
@@ -235,6 +241,8 @@ def alert(cfg, state, key, subject, body):
                 return
         except ValueError:
             pass
+    if callable(body):
+        body = body()
     if send_mail(cfg, subject, body):
         state["alerts"][key] = _now().isoformat()
         save_state(state)
@@ -427,21 +435,107 @@ def run_pass(cfg, state, dest, dry_run=False):
     return rc
 
 
-def daily_purge(state, dest, dry_run=False):
-    """Once a day: delete the games downloaded more than nba_purge_days days
-    ago (src/purge). Never blocks the downloads."""
-    from src.purge.app import nba_purge_days, purge_nba
-    days = nba_purge_days()
-    today = date.today().isoformat()
-    if not days or state.get("last_purge") == today:
-        return
+PURGE_EVERY_DAYS = 7
+
+
+def _next_purge(state):
+    """Date of the next weekly purge (None: at the next pass)."""
     try:
-        purge_nba(dest, days, dry_run=dry_run)
+        return date.fromisoformat(state.get("last_purge") or "") + timedelta(days=PURGE_EVERY_DAYS)
+    except ValueError:
+        return None
+
+
+def weekly_purge(cfg, state, dest, dry_run=False):
+    """Once a week: delete the games downloaded more than nba_purge_days
+    days ago (src/purge), then mail the list. Never blocks the downloads."""
+    from src.purge.app import nba_purge_days, purge_nba, days_label
+    from src.purge.library import human_size, disk_usage
+    days = nba_purge_days()
+    due = _next_purge(state)
+    if not days or (due and date.today() < due):
+        return
+    print_status(f"Purge hebdomadaire : matchs téléchargés il y a plus de {days_label(days)}.", "loading")
+    try:
+        result = purge_nba(dest, days, dry_run=dry_run)
     except Exception as e:
         print_status(f"Purge des vieux matchs impossible : {e}", "warning")
+        result = {"games": [], "freed": 0, "errors": [str(e)]}
+    if result["games"] or result["errors"]:
+        n = len(result["games"])
+        lines = [f"- {name} ({human_size(size)}, téléchargé le {datetime.fromtimestamp(mtime):%d/%m/%Y})"
+                 for name, size, mtime in sorted(result["games"])]
+        body = (f"{n} match(s) téléchargé(s) il y a plus de {days_label(days)} supprimé(s), "
+                f"{human_size(result['freed'])} libérés.\n\n" + "\n".join(lines) + "\n")
+        if result["errors"]:
+            body += "\nPas supprimé :\n" + "\n".join(f"- {e}" for e in result["errors"]) + "\n"
+        for path, total, used, free in disk_usage([dest]):
+            body += f"\nEspace libre : {human_size(free)} sur {human_size(total)} ({path}).\n"
+        body += (f"\nProchaine purge dans {PURGE_EVERY_DAYS} jours. Durée réglable : Réglages → 17 "
+                 f"(0 = jamais).\n")
+        subject = (f"NBA : {n} vieux match{'s' if n > 1 else ''} supprimé{'s' if n > 1 else ''} "
+                   f"({human_size(result['freed'])} libérés)" if n else "NBA : purge des vieux matchs incomplète")
+        send_mail(cfg, subject, body)
     if not dry_run:
-        state["last_purge"] = today
+        state["last_purge"] = date.today().isoformat()
         save_state(state)
+
+
+def library_dirs(dest):
+    """Folders of the Plex libraries: NBA (dest) + Anime + Films & Séries."""
+    dirs = [dest] + [get_setting(f"{c}_default_dir") for c in ("anime", "films")]
+    return [os.path.expanduser(d) for d in dirs if d and os.path.isdir(os.path.expanduser(d))]
+
+
+def check_disk(cfg, state, dest):
+    """Mail (once a day at most) when a library's disk is almost full, with
+    what takes the most space."""
+    from src.purge.library import human_size, disk_usage
+    try:
+        limit_gb = float(cfg.get("disk_alert_free_gb") or 0)
+    except (TypeError, ValueError):
+        limit_gb = 0
+    if limit_gb <= 0:
+        return
+    for path, total, used, free in disk_usage(library_dirs(dest)):
+        key = f"disk:{path}"
+        if free >= limit_gb * 1024 ** 3:
+            clear_alert(state, key)
+            continue
+        print_status(f"Disque presque plein : {human_size(free)} libres sur {human_size(total)} ({path}).", "warning")
+        alert(cfg, state, key, f"Serveur Plex : disque presque plein ({human_size(free)} libres)",
+              lambda path=path, total=total, free=free: _disk_body(dest, path, total, free, limit_gb),
+              every_hours=24)
+
+
+def _disk_body(dest, path, total, free, limit_gb):
+    """Mail text: free space and the biggest items of the libraries on that disk."""
+    from src.purge import library as lib
+    from src.films.plex import SERIES_SUBDIR
+    dev = os.stat(path).st_dev
+    sources = []
+    for d in library_dirs(dest):
+        if os.stat(d).st_dev != dev:
+            continue
+        if d == dest:
+            sources += [("NBA", item) for item in lib.scan_nba(d)]
+        elif d == os.path.expanduser(get_setting("anime_default_dir") or ""):
+            sources += [("Anime", item) for item in lib.scan_shows(d)]
+        else:
+            sources += [("Films", item) for item in lib.scan_films(os.path.join(d, "Films"))]
+            sources += [("Séries", item) for item in lib.scan_shows(os.path.join(d, SERIES_SUBDIR))]
+    biggest = sorted(sources, key=lambda s: -s[1].size)[:15]
+    body = (f"Il reste {lib.human_size(free)} libres sur {lib.human_size(total)} sur le disque de {path} "
+            f"(alerte sous {limit_gb:g} Go).\n\n")
+    if biggest:
+        body += "Ce qui prend le plus de place :\n" + "\n".join(
+            f"- {kind} › {item.label} : {lib.human_size(item.size)}" + (
+                f" (téléchargé {lib.human_age(item.mtime)})" if item.mtime else "")
+            for kind, item in biggest) + "\n\n"
+    body += ("Pour faire de la place : ./start.sh purge (écran à la souris : cocher des films, saisons, "
+             "matchs, puis Supprimer).\nCe mail est renvoyé au plus une fois par jour tant que le disque reste "
+             "presque plein (seuil : disk_alert_free_gb dans nba-watch.json, 0 = jamais).\n")
+    return body
 
 
 # ---------------------------------------------------------------- commands
@@ -509,6 +603,14 @@ def show_list(cfg, state):
     for url, p in state["pending"].items():
         status = "abandonné" if p.get("gave_up") else f"{p.get('attempts')} essai(s)"
         print(f"  {Colors.WARNING}en attente{Colors.ENDC} : {p.get('title')} ({status}, dernière erreur : {p.get('last_error')})")
+    from src.purge.app import nba_purge_days, days_label
+    days = nba_purge_days()
+    due = _next_purge(state)
+    print(f"\n  Purge des vieux matchs : " + (
+        f"après {days_label(days)}, chaque semaine (dernière : {state.get('last_purge') or 'jamais'}, "
+        f"prochaine : {due.strftime('%d/%m/%Y') if due else 'au prochain passage'})" if days else "désactivée"))
+    limit = cfg.get("disk_alert_free_gb") or 0
+    print(f"  Alerte disque : {'sous ' + str(limit) + ' Go libres' if limit else 'désactivée'}")
     e = cfg.get("email") or {}
     print(f"\n  Mails : {'vers ' + str(e.get('to')) + ' via ' + str(e.get('smtp_host')) if e.get('to') else 'pas réglés (--setup-mail)'}")
     print(f"  Configuration : {CONFIG_PATH if os.path.exists(CONFIG_PATH) else '(pas encore créée)'}")
@@ -604,7 +706,11 @@ def main(argv, default_dir=None):
         print_status("Aucun dossier NBA : mettez \"dest\" dans nba-watch.json ou python main.py --set-nba-dir DOSSIER", "error")
         return 1
     try:
-        daily_purge(state, dest, dry_run=args.dry_run)
+        weekly_purge(cfg, state, dest, dry_run=args.dry_run)
+        try:
+            check_disk(cfg, state, dest)
+        except Exception as e:
+            print_status(f"Vérification de l'espace disque impossible : {e}", "warning")
         return run_pass(cfg, state, dest, dry_run=args.dry_run)
     except Exception:
         tb = traceback.format_exc()

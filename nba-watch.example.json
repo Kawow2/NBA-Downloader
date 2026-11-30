@@ -4,6 +4,7 @@
   "failure_alert_after": 3,
   "max_attempts": 24,
   "alert_every_hours": 12,
+  "disk_alert_free_gb": 50,
   "email": {
     "to": "moi@exemple.com",
     "from": "",

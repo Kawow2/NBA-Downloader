@@ -17,6 +17,11 @@ import unicodedata
 
 from src.purge import library as lib
 
+
+def days_label(days):
+    from src.purge.app import days_label as label
+    return label(days)
+
 SORTS = ("taille", "nom", "date")
 
 
@@ -278,7 +283,7 @@ class App:
             x = self.button(by, x, "Décocher", self.clear)
         x = self.button(by, x, f"Tri : {tab.sort}", self.cycle_sort)
         if tab.kind == "nba":
-            x = self.button(by, x, f"Cocher > {self.nba_days} j", self.check_old)
+            x = self.button(by, x, f"Cocher > {days_label(self.nba_days)}", self.check_old)
         if self.temp:
             x = self.button(by, x, f"Temporaires {lib.human_size(self.temp_size)}", self.confirm_temp)
         self.button(by, x, "Quitter", self.quit)
@@ -306,7 +311,7 @@ class App:
                 if game.mtime and game.mtime < limit:
                     self.tab.selected.add(game)
                     n += 1
-        self.message = f"{n} match(s) téléchargé(s) il y a plus de {self.nba_days} jours coché(s)."
+        self.message = f"{n} match(s) téléchargé(s) il y a plus de {days_label(self.nba_days)} coché(s)."
 
     def quit(self):
         raise SystemExit
@@ -520,7 +525,7 @@ class App:
             self.reload()
 
 
-def run(tabs, nba_days=15):
+def run(tabs, nba_days=90):
     """tabs : [Tab]. Retourne quand l'utilisateur quitte."""
     os.environ.setdefault("ESCDELAY", "25")  # Échap sans attendre 1 s
     try:
