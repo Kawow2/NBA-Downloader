@@ -7,6 +7,7 @@ possible.
     python main.py anime [options]  anime downloader, its own options
     python main.py nba [options]    NBA downloader, its own options
     python main.py films [options]  films & séries downloader, its own options
+    python main.py purge [options]  free disk space (mouse screen; --nba: old games)
     python main.py --set-anime-dir PATH | --set-nba-dir PATH | --set-films-dir PATH
 
 Each category has its own folder (Plex library): config keys
@@ -41,6 +42,8 @@ USAGE = """Utilisation :
   python main.py nba [options]        téléchargeur NBA (python main.py nba --help)
   python main.py nba-watch [options]  nouveaux matchs des équipes suivies, en automatique (--help)
   python main.py films [options]      téléchargeur Films & Séries (python main.py films --help)
+  python main.py purge                libérer de la place : écran à la souris (Films, Séries, Anime, NBA)
+  python main.py purge --nba          supprime les matchs NBA téléchargés il y a plus de 15 jours (--help)
   python main.py --set-anime-dir DOSSIER   dossier par défaut des animes
   python main.py --set-nba-dir DOSSIER     dossier par défaut de la NBA
   python main.py --set-films-dir DOSSIER   dossier par défaut des films & séries
@@ -219,6 +222,10 @@ class Launcher:
             print(f"  15. Films : sous-titres — recalage fps        : "
                   f"{films_subfps + ' fps' if films_subfps else '(aucun)'}")
             print("  16. Optimiser/réparer les .mp4 déjà téléchargés (lecture immédiate dans Plex, son cassé)")
+            from src.purge.app import nba_purge_days
+            days = nba_purge_days()
+            print(f"  17. NBA   : suppression auto des matchs après : "
+                  f"{str(days) + ' jours' if days else 'jamais'}")
             print("   0. Retour")
             choice = _ask("Choix : ").strip()
             if choice in ("", "0", "q"):
@@ -306,6 +313,16 @@ class Launcher:
                 for category in ("anime", "nba", "films"):
                     if os.path.isdir(self.folder(category)):
                         fix_folder(self.folder(category))
+            elif choice == "17":
+                print(f"  {Colors.DIM}Les matchs NBA téléchargés il y a plus de N jours sont supprimés une fois par "
+                      f"jour par nba-watch (ou par : python main.py purge --nba). 0 = jamais.{Colors.ENDC}")
+                typed = _ask("Nombre de jours (Entrée = 15, 0 = jamais) : ").strip() or "15"
+                if typed.isdigit() and int(typed) <= 3650:
+                    self.set_setting("nba_purge_days", int(typed))
+                    print(f"  {Colors.OKGREEN}✅ Suppression auto : "
+                          f"{typed + ' jours' if int(typed) else 'désactivée'}{Colors.ENDC}")
+                else:
+                    print(f"  {Colors.FAIL}Nombre invalide.{Colors.ENDC}")
 
     # ----------------------------------------------------------------- menu
     def menu(self):
@@ -318,6 +335,7 @@ class Launcher:
             print(f"  3. 🎬 Films           {Colors.DIM}(VF : nakios, zone · VOSTFR : moviepluto) → {os.path.join(self.folder('films'), 'Films')}{Colors.ENDC}")
             print(f"  4. 📺 Séries          {Colors.DIM}(VF : nakios · VOSTFR : moviepluto)       → {os.path.join(self.folder('films'), 'Séries')}{Colors.ENDC}")
             print(f"  5. ⚙️  Réglages {Colors.DIM}(dossiers, parallélisme, qualité){Colors.ENDC}")
+            print(f"  6. 🧹 Libérer de la place {Colors.DIM}(supprimer des saisons, films, matchs){Colors.ENDC}")
             print("  q. Quitter")
             choice = _ask("Choix : ").strip().lower()
             if choice in ("1", "a", "anime"):
@@ -330,8 +348,16 @@ class Launcher:
                 return "series"
             if choice == "5":
                 self.settings()
+            elif choice in ("6", "p", "purge"):
+                self.purge([])
             elif choice in ("q", "quit", "exit"):
                 sys.exit(0)
+
+    # ---------------------------------------------------------------- purge
+    def purge(self, args):
+        from src.purge import app as purge_app
+        folders = {c: self.configured_dir(c) for c in ("anime", "nba", "films")}
+        return purge_app.run(args, folders)
 
     # ------------------------------------------------------------------ run
     def start(self, category, args):
@@ -406,6 +432,9 @@ def launch():
         # Hourly automatic check of the followed teams (install-watch.sh).
         from src.nba import watch
         watch.run(args[1:], default_dir=launcher.configured_dir("nba"))
+
+    if args and args[0].lower() == "purge":
+        sys.exit(launcher.purge(args[1:]) or 0)
 
     category = None
     if args and args[0].lower() in ("anime", "nba", "films"):

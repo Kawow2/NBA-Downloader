@@ -86,6 +86,21 @@ def _lossless_audio_fix(path, sound):
     return False
 
 
+def _replace_keep_date(tmp, path):
+    """Replace path with its rewritten copy, keeping the file's date (the
+    purge goes by it: a game optimised later is not « downloaded today »)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        st = None
+    os.replace(tmp, path)
+    if st:
+        try:
+            os.utime(path, (st.st_atime, st.st_mtime))
+        except OSError:
+            pass
+
+
 def ensure_faststart(path, quiet=False):
     """Move the index to the start of an .mp4 if it isn't there yet.
     Returns True if the file was rewritten."""
@@ -125,7 +140,7 @@ def ensure_faststart(path, quiet=False):
                         label, duration)
         if (ok and os.path.exists(tmp) and os.path.getsize(tmp) > 0 and is_faststart(tmp)
                 and _audio_signature(tmp) == sound):
-            os.replace(tmp, path)
+            _replace_keep_date(tmp, path)
             return True
         try:
             os.remove(tmp)
@@ -166,7 +181,7 @@ def ensure_hvc1(path, quiet=False):
     ok = run_ffmpeg(["-i", path, "-map", "0", "-c", "copy", "-tag:v", "hvc1", "-ignore_unknown",
                      "-movflags", "+faststart", "-f", "mp4", tmp], "🔧 hev1→hvc1", media_duration(path))
     if ok and os.path.exists(tmp) and os.path.getsize(tmp) > 0 and _audio_signature(tmp) == sound:
-        os.replace(tmp, path)
+        _replace_keep_date(tmp, path)
         return True
     try:
         os.remove(tmp)

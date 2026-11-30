@@ -384,6 +384,9 @@ def _download_with_ytdlp(embed_url, out_path, page_url, origin=None):
         "fragment_retries": 10,
         "concurrent_fragment_downloads": SETTINGS["threads"],
         "overwrites": True,
+        # File date = download date (not the host's "Last-Modified"): the
+        # purge deletes games downloaded more than N days ago by this date.
+        "updatetime": False,
         "quiet": True,
         "no_warnings": True,
         # No terminal (nba-watch, log file): no progress line every second.

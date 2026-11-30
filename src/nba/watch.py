@@ -13,6 +13,10 @@ installé par install-watch.sh, ou par cron) :
   4. une fois le match du jour d'une équipe trouvé, elle n'est plus cherchée
      avant le lendemain.
 
+Au premier passage de la journée, les matchs téléchargés il y a plus de
+15 jours sont supprimés (réglage « nba_purge_days », 0 = jamais ; voir
+src/purge/app.py).
+
 Une équipe ajoutée est d'abord seulement mémorisée (son match actuel n'est
 pas téléchargé) : seuls les matchs suivants le sont. Un téléchargement raté
 est retenté au passage suivant ; mail d'alerte après plusieurs échecs, si
@@ -423,6 +427,23 @@ def run_pass(cfg, state, dest, dry_run=False):
     return rc
 
 
+def daily_purge(state, dest, dry_run=False):
+    """Once a day: delete the games downloaded more than nba_purge_days days
+    ago (src/purge). Never blocks the downloads."""
+    from src.purge.app import nba_purge_days, purge_nba
+    days = nba_purge_days()
+    today = date.today().isoformat()
+    if not days or state.get("last_purge") == today:
+        return
+    try:
+        purge_nba(dest, days, dry_run=dry_run)
+    except Exception as e:
+        print_status(f"Purge des vieux matchs impossible : {e}", "warning")
+    if not dry_run:
+        state["last_purge"] = today
+        save_state(state)
+
+
 # ---------------------------------------------------------------- commands
 # Mail providers offered by --setup-mail: (name, SMTP host, port, help).
 MAIL_PROVIDERS = [
@@ -583,6 +604,7 @@ def main(argv, default_dir=None):
         print_status("Aucun dossier NBA : mettez \"dest\" dans nba-watch.json ou python main.py --set-nba-dir DOSSIER", "error")
         return 1
     try:
+        daily_purge(state, dest, dry_run=args.dry_run)
         return run_pass(cfg, state, dest, dry_run=args.dry_run)
     except Exception:
         tb = traceback.format_exc()

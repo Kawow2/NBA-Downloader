@@ -17,6 +17,7 @@ Chaque catégorie a **son propre dossier** (sa bibliothèque Plex), demandé la 
   3. 🎬 Films           (VF : nakios, zone · VOSTFR : moviepluto) → /srv/plex/Films
   4. 📺 Séries          (VF : nakios · VOSTFR : moviepluto)       → /srv/plex/Séries
   5. ⚙️  Réglages (dossiers, parallélisme, qualité)
+  6. 🧹 Libérer de la place (supprimer des saisons, films, matchs)
   q. Quitter
 ```
 
@@ -57,6 +58,8 @@ Si Windows refuse d'exécuter le script : `Set-ExecutionPolicy -Scope CurrentUse
 | `python main.py nba [options]` | directement la NBA (`--url`, `--quality`, `--threads`... voir plus bas) |
 | `python main.py nba-watch [options]` | nouveaux matchs des équipes suivies, téléchargés tout seuls (chaque heure de 8 h à 23 h) + mail (voir « Surveillance automatique ») |
 | `python main.py films [options]` | directement les films & séries (`--search`, `--url`, `--season`, `--episodes`... voir plus bas) |
+| `python main.py purge` | libérer de la place : écran à la souris pour supprimer films, saisons, matchs (voir « Libérer de la place ») |
+| `python main.py purge --nba` | supprime les matchs NBA téléchargés il y a plus de 15 jours |
 | `python main.py --set-anime-dir DOSSIER` | dossier par défaut des animes |
 | `python main.py --set-nba-dir DOSSIER` | dossier par défaut de la NBA |
 | `python main.py --set-films-dir DOSSIER` | dossier par défaut des films & séries |
@@ -79,6 +82,7 @@ Sans `anime`/`nba`/`films`, les options propres à un seul programme (ex. `--qua
 | Films : morceaux téléchargés en parallèle | 32 |
 | Films : qualité max | 1080p |
 | Films : endpoint des lecteurs (avancé) | auto |
+| NBA : suppression auto des matchs après (réglage `17`) | 15 jours (0 = jamais) |
 
 Tout est mémorisé dans `src/utils/config/config.json`. Le réglage `11` optimise les `.mp4` déjà présents dans les trois dossiers.
 
@@ -119,6 +123,43 @@ Par rapport au dépôt d'origine, sans rien avoir à répondre :
 - `Ctrl+C` arrête tout immédiatement.
 
 Sur un serveur de test qui bride chaque connexion comme les hébergeurs : épisode HLS 10,7 s → 0,9 s, fichier unique 11,9 s → 2,5 s.
+
+## 🧹 Libérer de la place (menu `6`)
+
+`python main.py purge` (ou `6` dans le menu) ouvre un écran **à la souris** (SSH compris, dans tmux aussi) :
+
+```
+ PURGE · libérer de la place                     Espace = cocher · d = supprimer · q = quitter
+ Disque 188 Go libres sur 1,0 To  ███████████████░░░░░ 81 %  (/srv/plex)
+
+  1. Films · 412 Go   2. Séries · 296 Go · 1 coché(s)   3. Anime · 85 Go   4. NBA · 61 Go
+  Nom                                              Contenu              Taille  Téléchargé
+ ▾ [-] Breaking Bad (2008)                         5 saisons · 62 ép.  48,2 Go  il y a 4 mois
+       [ ] Season 01                               7 ép.                5,1 Go  il y a 4 mois
+       [x] Season 02                               13 ép.               9,8 Go  il y a 4 mois
+ ▸ [ ] Chernobyl (2019)                            1 saison · 5 ép.     6,1 Go  il y a 3 j
+
+ Sélection : 1 élément(s) · 9,8 Go à libérer
+ [ Supprimer (9,8 Go) ]  [ Décocher ]  [ Tri : taille ]  [ Quitter ]
+```
+
+- **Onglets** Films / Séries / Anime / NBA (clic, ou touches `1`-`4`), avec la place prise par chacun et l'espace libre du disque.
+- **Clic sur une ligne** = cocher / décocher. Une série cochée = toutes ses saisons ; **clic sur ▸** = afficher ses saisons pour n'en choisir que certaines. On peut cocher dans plusieurs onglets avant de supprimer.
+- **Tri** par taille (les plus gros d'abord), nom ou date. Onglet NBA : `[ Cocher > 15 j ]` coche les matchs téléchargés il y a plus de 15 jours.
+- **Supprimer** demande une confirmation avec la liste et le total. La suppression est **définitive** (pas de corbeille). Une série dont toutes les saisons sont cochées est supprimée en entier (affiches, `.match` compris) ; un dossier devenu vide (« Season 2026 ») est retiré, jamais le dossier de la bibliothèque.
+- `[ Temporaires ]` apparaît quand des fichiers de téléchargements interrompus (`.part`, `.ytdl`…) de plus d'un jour traînent.
+- Clavier : ↑ ↓, `Espace` = cocher, → / ← = ouvrir / fermer, `Tab` = onglet suivant, `s` = tri, `d` = supprimer, `q` = quitter.
+
+Plex retire les éléments supprimés au scan suivant (avec « Vider automatiquement la corbeille après chaque analyse », le réglage par défaut).
+
+### NBA : suppression automatique après 15 jours
+
+Les matchs **téléchargés il y a plus de 15 jours** (date du fichier, pas date du match) sont supprimés avec leurs parties et leur miniature, ainsi que les fichiers temporaires de plus de 2 jours :
+
+- **automatiquement**, une fois par jour, au premier passage de **nba-watch** (rien à installer de plus) ;
+- ou à la main : `python main.py purge --nba` (`--dry-run` = montre sans supprimer, `--days 30` = autre durée, `--yes` = sans confirmation).
+
+La durée se change dans **Réglages → 17** (`0` = jamais). Sans nba-watch, avec cron : `30 7 * * * /chemin/NBA-Downloader/start.sh --no-tmux purge --nba --yes`
 
 ---
 
@@ -170,6 +211,7 @@ Chaque jour à partir de **8 h**, puis toutes les **heures pile** jusqu'à 23 h,
 - **Téléchargement raté** (pas encore de version complète de plus de 1 Go, serveurs en panne) : le match n'est pas mémorisé, il est retenté toutes les heures. Un mail d'alerte part après **3 échecs**, et le match est **abandonné** après 24 échecs (mail aussi).
 - **Mail d'alerte** aussi quand **Cloudflare** bloque le site (il faut alors lancer le programme une fois à la main pour redonner le cookie), quand le **site** ne répond plus, quand le **dossier** est inaccessible (disque externe pas monté ?), ou en cas d'**erreur** inattendue. Une même alerte n'est renvoyée qu'au bout de 12 h.
 - Un passage ne démarre pas tant que le précédent télécharge encore.
+- Au premier passage de la journée, les matchs **téléchargés il y a plus de 15 jours** sont supprimés (voir « Libérer de la place » ; Réglages → 17, `0` = jamais).
 
 ### Installation
 
