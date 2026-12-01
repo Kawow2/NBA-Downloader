@@ -43,6 +43,7 @@ import sys
 import traceback
 from datetime import datetime, date, timedelta
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 from src.var import Colors, print_status, print_separator
 from src.utils.config.config import get_setting
@@ -187,6 +188,21 @@ def _trim_log():
 
 
 # ---------------------------------------------------------------- mail
+_LINK = re.compile(r"https?://([^/\s:]+)[^\s]*", re.IGNORECASE)
+
+
+def _without_links(text):
+    """Links -> site name only (« basketball-video »). A link to a replay
+    site is on the anti-spam blocklists: with it, the mail goes to spam or
+    is silently dropped (the test mail, without link, arrived)."""
+    def name(m):
+        host = m.group(1).lower()
+        if host.startswith("www."):
+            host = host[4:]
+        return f"le site {host.rsplit('.', 1)[0]}"
+    return _LINK.sub(name, text)
+
+
 def send_mail(cfg, subject, body):
     if _DRY_RUN:
         print_status(f"SIMULATION : mail « {subject} » pas envoyé.", "info")
@@ -199,11 +215,15 @@ def send_mail(cfg, subject, body):
     if not to or not host:
         print_status(f"Mail non envoyé (envoi pas réglé : python main.py nba-watch --setup-mail) : {subject}", "warning")
         return False
+    sender = e.get("from") or e.get("user") or to[0]
     msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = e.get("from") or e.get("user") or to[0]
+    msg["Subject"] = _without_links(subject)
+    msg["From"] = sender
     msg["To"] = ", ".join(to)
-    msg.set_content(body)
+    # Without Date / Message-ID, the anti-spam filters mark the mail down.
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
+    msg.set_content(_without_links(body))
     port = int(e.get("smtp_port") or 587)
     try:
         context = ssl.create_default_context()
@@ -287,6 +307,10 @@ def _older_than_known(game, known):
         return game.date < date.fromisoformat(known["date"])
     except ValueError:
         return False
+
+
+def _new_game_body(title, when, files):
+    return f"{title} ({when})\n\nFichier :\n{files}\n\nÀ regarder dans Plex, bibliothèque Sports.\n"
 
 
 def _cloudflare_alert(cfg, state, site):
@@ -407,8 +431,7 @@ def run_pass(cfg, state, dest, dry_run=False):
                 continue
             files = "\n".join(f"  {p}" for p in result.get("paths") or [])
             when = game.date.strftime("%d/%m/%Y") if game.date else "date inconnue"
-            send_mail(cfg, f"nouveau match {label} téléchargé",
-                      f"{game.title} ({when})\n\nFichier :\n{files}\n\nSource : {url}\n")
+            send_mail(cfg, f"nouveau match {label} téléchargé", _new_game_body(game.title, when, files))
             continue
 
         rc = 1
@@ -686,8 +709,15 @@ def main(argv, default_dir=None):
         setup_mail(cfg, args.config)
         return 0
     if args.test_mail:
+        # Same form as a real « nouveau match » mail, so that a mail the
+        # filters would refuse is refused here too.
+        dest = os.path.expanduser(cfg.get("dest") or args.default_dir or default_dir
+                                  or get_setting("nba_default_dir") or "")
+        example = os.path.join(dest, f"Season {date.today().year}",
+                               f"NBA - {date.today().isoformat()} - Test vs Test.mp4")
         ok = send_mail(cfg, "nouveau match Test téléchargé",
-                       "Mail de test de NBA-Downloader (nba-watch) : l'envoi fonctionne.\n")
+                       "(Mail de test de nba-watch, même forme qu'un vrai mail de nouveau match.)\n\n"
+                       + _new_game_body("Test vs Test", date.today().strftime("%d/%m/%Y"), f"  {example}"))
         return 0 if ok else 1
 
     # ----- one pass (timer / cron)
