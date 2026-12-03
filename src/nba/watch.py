@@ -337,6 +337,13 @@ def run_pass(cfg, state, dest, dry_run=False):
         if known.get("url") == game.url:
             print_status(f"Pas de nouveau match pour « {team} » (dernier : {known.get('title')}).", "info")
             continue
+        if known.get("url") and known.get("title") == game.title:
+            # Same game re-posted by the site under another address: not new.
+            print_status(f"Pas de nouveau match pour « {team} » ({game.title} republié sur le site).", "info")
+            if not dry_run:
+                known["url"] = game.url
+                save_state(state)
+            continue
         if _older_than_known(game, known):
             print_status(f"« {game.title} » est plus ancien que le dernier match mémorisé ({known.get('title')}) : ignoré.", "info")
             continue
@@ -395,7 +402,10 @@ def run_pass(cfg, state, dest, dry_run=False):
                 continue
             files = "\n".join(f"  {p}" for p in result.get("paths") or [])
             when = game.date.strftime("%d/%m/%Y") if game.date else "date inconnue"
-            send_mail(cfg, f"nouveau match {label} téléchargé",
+            # Subject unique per game: Gmail groups mails with the same subject
+            # into one conversation, which hid the next games' mails.
+            matchup = game.title.split(" - ")[0].strip()
+            send_mail(cfg, f"nouveau match {label} téléchargé : {matchup} ({when})",
                       f"{game.title} ({when})\n\nFichier :\n{files}\n\nSource : {url}\n")
             continue
 
