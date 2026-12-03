@@ -161,7 +161,7 @@ Sans `--auto`, `--search` trouve le match de la même façon puis pose les quest
 
 ## Surveillance automatique : nouveaux matchs des équipes suivies + mail
 
-Chaque jour à partir de **8 h**, puis toutes les **heures pile** jusqu'à 23 h, le serveur cherche le dernier match de chaque équipe suivie et le compare au dernier match **mémorisé** pour elle. Si c'est un autre match, il le **télécharge tout seul** (comme `--auto` : 1er serveur, toutes les parties, rien sous 1 Go), puis envoie le mail **« nouveau match Knicks téléchargé »**.
+Chaque jour à partir de **8 h**, puis toutes les **heures pile** jusqu'à 23 h, le serveur cherche le dernier match de chaque équipe suivie et le compare au dernier match **mémorisé** pour elle. Si c'est un autre match, il le **télécharge tout seul** (comme `--auto` : 1er serveur, toutes les parties, rien sous 1 Go), puis envoie le mail **« nouveau match Knicks téléchargé : New York Knicks vs Boston Celtics (02/12/2026) »**.
 
 - **Une fois le match du jour trouvé** pour une équipe, elle n'est **plus cherchée avant le lendemain** 8 h. Quand toutes les équipes ont le leur, les passages suivants de la journée ne font plus rien (pas même une visite du site). L'heure de départ se change avec `HEURE_DEBUT=8` en haut de `install-watch.sh`, puis en relançant `./install-watch.sh`.
 
