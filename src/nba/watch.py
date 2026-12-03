@@ -37,6 +37,7 @@ import sys
 import traceback
 from datetime import datetime, date, timedelta
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 from src.var import Colors, print_status, print_separator
 from src.utils.config.config import get_setting
@@ -194,6 +195,9 @@ def send_mail(cfg, subject, body):
     msg["Subject"] = subject
     msg["From"] = e.get("from") or e.get("user") or to[0]
     msg["To"] = ", ".join(to)
+    # Without Date and Message-ID, mails look like spam to Gmail.
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=(msg["From"].rpartition("@")[2] or None))
     msg.set_content(body)
     port = int(e.get("smtp_port") or 587)
     try:
