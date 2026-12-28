@@ -1,4 +1,4 @@
-"""Téléchargeur de films et de séries (zone-telechargement en VF,
+"""Téléchargeur de films et de séries (Movix et zone-telechargement en VF,
 moviepluto en VOSTFR) en .mp4 rangés pour Plex.
 
 Lancé depuis le menu de main.py (src/launcher.py), ou directement :
@@ -84,7 +84,8 @@ def yes(prompt, default=True):
 def ask_language():
     """Demande VF ou VOSTFR/VOST. Renvoie 'vf' ou 'vost'."""
     print(f"\n{Colors.BOLD}{Colors.HEADER}🗣️  LANGUE{Colors.ENDC}")
-    print(f"  {Colors.BOLD}1.{Colors.ENDC} VF {Colors.DIM}(français — zone-téléchargement, films seulement){Colors.ENDC}")
+    print(f"  {Colors.BOLD}1.{Colors.ENDC} VF {Colors.DIM}(français — Movix films & séries, sans clé ; "
+          f"zone-téléchargement en plus si clé AllDebrid){Colors.ENDC}")
     print(f"  {Colors.BOLD}2.{Colors.ENDC} VOSTFR / VOST {Colors.DIM}(VO sous-titrée — moviepluto, sous-titres FR + VO){Colors.ENDC}")
     while True:
         pick = ask("Choix (1 = VF, 2 = VOSTFR, Entrée = VF) : ").strip().lower()
@@ -128,14 +129,19 @@ def parse_selection(text, available):
 # ------------------------------------------------------------ fournisseurs
 def build_providers(lang_pref=None):
     """Fournisseurs actifs selon la langue voulue :
+      - 'vf' / None : Movix (films & séries, sans clé) + zone-telechargement
+        (films, si une clé AllDebrid est configurée) ;
       - 'vost'  : moviepluto (VOSTFR / VOST) ;
-      - 'vf' / None : zone-telechargement (si une clé AllDebrid est configurée) ;
-      - 'all'   : les deux ensemble."""
+      - 'all'   : toutes les sources ensemble."""
     providers = []
-    if lang_pref != "vost" and get_setting("films_alldebrid_apikey"):
-        from src.films.zonetelechargement import Zone
-        from src.films.alldebrid import AllDebrid
-        providers.append(Zone(debrid=AllDebrid()))
+    if lang_pref in (None, "vf", "all"):
+        # Movix : source VF par défaut, films ET séries, sans débrideur.
+        from src.films.movix import Movix
+        providers.append(Movix())
+        if get_setting("films_alldebrid_apikey"):
+            from src.films.zonetelechargement import Zone
+            from src.films.alldebrid import AllDebrid
+            providers.append(Zone(debrid=AllDebrid()))
     if lang_pref in ("vost", "all"):
         from src.films.moviepluto import MoviePluto
         providers.append(MoviePluto())
@@ -182,14 +188,10 @@ def _lang_group(lang):
 def _determine_lang(args, kind=None):
     """Préférence de langue : --lang, sinon réglage mémorisé, sinon on demande
     (en interactif). None = comportement par défaut (VF) en non-interactif.
-    Les séries n'existent qu'en VOSTFR (zone-telechargement = films seulement) :
-    sans --lang explicite, on y passe d'office."""
+    Les séries existent en VF (Movix) comme en VOSTFR (Movix / moviepluto)."""
     if args.lang:
         return _parse_lang(args.lang)
     stored = _parse_lang(get_setting("films_lang") or "")
-    if kind == "tv" and stored not in ("vost", "all"):
-        print_status("Séries : aucune source VF, recherche en VOSTFR (moviepluto).", "info")
-        return "vost"
     if stored:
         return stored
     if sys.stdin.isatty():
@@ -213,8 +215,24 @@ def search_all(providers, query, per_source=10, kind=None):
 
 
 def media_from_url(url, providers):
-    """Reconnaît une URL collée (moviepluto .../watch/<slug>/<id>[/s/e]
-    ou zone .../?p=film&id=…) et renvoie un média rattaché au bon fournisseur."""
+    """Reconnaît une URL collée (Movix .../watch/movie|tv/<id>[/s/e],
+    moviepluto .../watch/<slug>/<id>[/s/e] ou zone .../?p=film&id=…) et renvoie
+    un média rattaché au bon fournisseur."""
+    # Movix : /watch/movie/<id> ou /watch/tv/<id>/<saison>/<épisode>. Testé
+    # avant moviepluto (dont la règle /watch/ est plus large).
+    mv = next((p for p in providers if getattr(p, "name", None) == "movix"), None)
+    if mv and "movix" in url.lower():
+        from src.films.movix import parse_watch_url as movix_parse
+        parsed = movix_parse(url)
+        if parsed:
+            mtype, tmdb_id, season, episode = parsed
+            m = Media({"id": tmdb_id}, media_type=mtype)
+            m.provider = mv
+            if season is not None:
+                m.pinned_season = season
+            if episode is not None:
+                m.pinned_episode = episode
+            return m
     # moviepluto : /watch/<slug>/<id>[/<saison>/<épisode>]
     mp = next((p for p in providers if getattr(p, "name", None) == "moviepluto"), None)
     if mp and ("moviepluto" in url.lower() or "/watch/" in url.lower()):
@@ -732,7 +750,8 @@ def main():
     global _default_dir_override, _lang_pref, _browser_visible
     parser = argparse.ArgumentParser(prog="main.py films",
                                      description="Télécharge des films et séries en .mp4 pour Plex.")
-    parser.add_argument("--url", help="URL d'un film / d'une série (ex. https://moviepluto.cc/watch/game-of-thrones/1399/1/1)")
+    parser.add_argument("--url", help="URL d'un film / d'une série (ex. https://movix.miami/watch/movie/671 "
+                                      "ou https://moviepluto.cc/watch/game-of-thrones/1399/1/1)")
     parser.add_argument("--search", help="Recherche directe par titre")
     parser.add_argument("--kind", choices=["film", "serie", "série", "movie", "tv"],
                         help="Limite la recherche aux films ou aux séries (défaut : les deux)")
@@ -750,9 +769,11 @@ def main():
                              "vidzee ; mémorisé)")
     parser.add_argument("--moviepluto-site", metavar="URL",
                         help="URL de moviepluto si le domaine change (mémorisée)")
+    parser.add_argument("--movix-site", metavar="URL",
+                        help="URL de Movix si le domaine change (ex. https://movix.taxi ; mémorisée)")
     parser.add_argument("--tmdb-key", metavar="CLÉ",
-                        help="Clé API TMDB (gratuite, themoviedb.org) pour la recherche VOSTFR moviepluto "
-                             "(mémorisée, jamais commitée)")
+                        help="Clé API TMDB (gratuite, themoviedb.org) pour la recherche par titre (Movix, "
+                             "moviepluto) (mémorisée, jamais commitée)")
     parser.add_argument("--season", help="Saison(s) pour une série (ex. 1, 1-3, all)")
     parser.add_argument("--episodes", help="Épisode(s) (ex. 1-5, 1,3,5, all)")
     parser.add_argument("--dest", help="Dossier de destination (sinon le chemin par défaut)")
@@ -793,9 +814,11 @@ def main():
         set_setting("films_moviepluto_server", args.moviepluto_server.strip())
     if args.moviepluto_site:
         set_setting("films_moviepluto_site_url", args.moviepluto_site.rstrip("/"))
+    if args.movix_site:
+        set_setting("films_movix_site_url", args.movix_site.rstrip("/"))
     if args.tmdb_key:
         set_setting("films_tmdb_key", args.tmdb_key.strip())
-        print_status("Clé TMDB enregistrée ✅ (recherche VOSTFR moviepluto).", "success")
+        print_status("Clé TMDB enregistrée ✅ (recherche par titre : Movix, moviepluto).", "success")
     if args.quality:
         set_setting("films_quality", args.quality)
     if args.threads:
@@ -823,7 +846,9 @@ def main():
     elif _lang_pref == "all":
         print(f"  {Colors.DIM}Langue : VF + VOSTFR (toutes sources){Colors.ENDC}")
     elif _lang_pref == "vf":
-        print(f"  {Colors.DIM}Langue : VF (zone-téléchargement, films seulement){Colors.ENDC}")
+        has_zone = bool(get_setting("films_alldebrid_apikey"))
+        extra = " + zone-téléchargement (films)" if has_zone else ""
+        print(f"  {Colors.DIM}Langue : VF (Movix films & séries{extra}){Colors.ENDC}")
 
     print(f"  {Colors.DIM}Chemin par défaut : {default_dir()}{Colors.ENDC}")
     quality_label = f"{SETTINGS['max_height']}p max" if SETTINGS["max_height"] else "la meilleure"
@@ -831,20 +856,16 @@ def main():
     ffmpeg_hint()
     print()
 
-    if kind == "tv" and _lang_pref == "vf":
-        print_status("Aucune source VF pour les séries (zone-telechargement ne propose que des films) : "
-                     "relance avec --lang vostfr.", "error")
-        return
-    if _lang_pref in ("vost", "all") and not get_setting("films_tmdb_key"):
-        print_status("Recherche VOSTFR par titre indisponible (pas de clé TMDB). "
-                     "Colle une URL moviepluto (.../watch/<slug>/<id>[/<saison>/<épisode>]), "
-                     "ou ajoute une clé TMDB gratuite : --tmdb-key \"TA_CLÉ\" "
+    if not get_setting("films_tmdb_key"):
+        pasted = ("une URL Movix (.../watch/movie|tv/<id>[/<saison>/<épisode>])" if _lang_pref != "vost"
+                  else "une URL moviepluto (.../watch/<slug>/<id>[/<saison>/<épisode>])")
+        print_status("Recherche par titre indisponible (pas de clé TMDB). "
+                     f"Colle {pasted}, ou ajoute une clé TMDB gratuite : --tmdb-key \"TA_CLÉ\" "
                      "(themoviedb.org → Paramètres → API).", "info")
 
     providers = build_providers(_lang_pref)
     if not providers:
-        print_status("Aucune source VF active : zone-telechargement demande une clé AllDebrid "
-                     "(--alldebrid-key \"VOTRE_CLÉ\"). Sinon, --lang vostfr.", "error")
+        print_status("Aucune source active pour cette langue.", "error")
         return
     print_status("Sources actives : " + ", ".join(p.label for p in providers) + ".", "info")
     print()
@@ -854,9 +875,9 @@ def main():
     if args.url:
         media = media_from_url(args.url, providers)
         if media is None:
-            print_status("URL non reconnue (moviepluto .../watch/<slug>/<id>[/s/e] "
-                         "ou zone .../?p=film&id=…), ou le fournisseur "
-                         "correspondant n'est pas actif pour cette langue.", "error")
+            print_status("URL non reconnue (Movix .../watch/movie|tv/<id>[/s/e], "
+                         "moviepluto .../watch/<slug>/<id>[/s/e] ou zone .../?p=film&id=…), "
+                         "ou le fournisseur correspondant n'est pas actif pour cette langue.", "error")
             return
     elif args.search:
         results = search_all(providers, args.search, kind=kind)

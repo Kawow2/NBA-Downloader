@@ -4,7 +4,7 @@ Un seul programme, un menu au démarrage :
 
 - **🎌 Anime** : le téléchargeur Anime-Sama / Nakanime de [SertraFurr/anime-sama-nakanime-downloader](https://github.com/SertraFurr/anime-sama-nakanime-downloader) (documentation plus bas), avec en plus des **téléchargements en parallèle** ;
 - **🏀 NBA** : les replays de [basketball-video.com](https://basketball-video.com) en **.mp4** rangés et nommés pour Plex ;
-- **🎬 Films & Séries** : films et séries en **.mp4**, rangés en bibliothèques Plex **Films** et **Séries**, au choix en **VF** (films seulement : zone-telechargement en direct via débrideur, jusqu'à la 4K / BluRay / REMUX) ou en **VOSTFR / VOST** ([moviepluto](https://moviepluto.cc), avec **sous-titres FR + VO** en sidecar lus par Plex). Le programme demande la langue, puis une recherche trouve le titre et propose les qualités / lecteurs.
+- **🎬 Films & Séries** : films et séries en **.mp4**, rangés en bibliothèques Plex **Films** et **Séries**, au choix en **VF** ([movix](https://movix.miami), films **et** séries, **sans clé** ; en plus zone-telechargement en direct via débrideur, jusqu'à la 4K / BluRay / REMUX, si une clé AllDebrid est configurée) ou en **VOSTFR / VOST** ([moviepluto](https://moviepluto.cc), avec **sous-titres FR + VO** en sidecar lus par Plex). Le programme demande la langue, puis une recherche trouve le titre et propose les qualités / lecteurs.
 
 Chaque catégorie a **son propre dossier** (sa bibliothèque Plex), demandé la première fois qu'on l'utilise et modifiable dans **Réglages**.
 
@@ -14,8 +14,8 @@ Chaque catégorie a **son propre dossier** (sa bibliothèque Plex), demandé la 
 ╚══════════════════════════════════════════════════════════════╝
   1. 🎌 Anime           (anime-sama, nakanime)        → /srv/plex/Anime
   2. 🏀 NBA             (basketball-video.com)        → /srv/plex/Sports/NBA
-  3. 🎬 Films           (VF : zone · VOSTFR : moviepluto) → /srv/plex/Films
-  4. 📺 Séries          (VOSTFR : moviepluto)             → /srv/plex/Séries
+  3. 🎬 Films           (VF : movix · VOSTFR : moviepluto) → /srv/plex/Films
+  4. 📺 Séries          (VF : movix · VOSTFR : moviepluto) → /srv/plex/Séries
   5. ⚙️  Réglages (dossiers, parallélisme, qualité)
   q. Quitter
 ```
@@ -256,15 +256,15 @@ Si le site est derrière Cloudflare, le programme demande le cookie `cf_clearanc
 
 Films et séries en `.mp4` prêts pour Plex, en **VF** ou en **VOSTFR / VOST**. À chaque lancement, le programme demande la **langue** voulue (menu ou `--lang vf|vostfr`), qui détermine les sources utilisées :
 
-- **VF** — **zone-telechargement** (**téléchargement direct** 1fichier / Uptobox / Rapidgator… via une **clé [AllDebrid](https://alldebrid.com)**, en **BluRay, 4K, REMUX** ; **films seulement**).
+- **VF** — **[movix](https://movix.miami)** (films **et** séries, **sans clé ni débrideur**) et, en plus, **zone-telechargement** si une **clé [AllDebrid](https://alldebrid.com)** est configurée (**téléchargement direct** 1fichier / Uptobox / Rapidgator…, en **BluRay, 4K, REMUX** ; **films seulement**). movix n'héberge rien : comme moviepluto, c'est une façade indexée par **id TMDB** qui agrège des **lecteurs tiers** (uqload, lulustream, filemoon, voe, vidmoly…) ; la plupart sont déjà gérés par les extracteurs du projet, donc le flux est capté **côté serveur, sans navigateur et sans pub**. Pour **chercher par titre**, movix utilise TMDB (**clé TMDB gratuite** `--tmdb-key`) ; sinon, **colle directement une URL movix** (`.../watch/movie/<id>` ou `.../watch/tv/<id>/<saison>/<épisode>`).
 - **VOSTFR / VOST** — **[moviepluto](https://moviepluto.cc)** (films **et** séries). moviepluto n'héberge rien : c'est une façade vers une quinzaine de **lecteurs tiers** indexés par **id TMDB** (vidzee, cinemaos, vidup, filmu…), présentés sous des noms de fruits (APPLE, BLUEBERRY…). Pour **chercher par titre**, moviepluto utilise TMDB, avec une **clé TMDB gratuite** (`--tmdb-key`) ; sinon, **colle directement une URL moviepluto** (l'id TMDB y est). **Les sous-titres FR et VO sont téléchargés en fichiers « sidecar » à côté du `.mp4`** (voir plus bas), activables/désactivables dans Plex.
 
-Les **séries** n'existent qu'en VOSTFR : le menu « Séries » passe directement sur moviepluto, sans demander la langue.
+Les **séries** sont disponibles en **VF** (movix) comme en **VOSTFR** (moviepluto).
 
 ## Déroulement
 
 1. **Menu principal** : choisis **3 = Films** ou **4 = Séries** — la recherche est alors déjà filtrée sur ce type (bandeau « Filtre : … uniquement »).
-2. **Langue** : `1 = VF` (zone) ou `2 = VOSTFR / VOST` (moviepluto). Demandé une fois par session (sautée si `--lang` est passé ou si une langue par défaut est fixée dans les Réglages). Puis `1` = rechercher par titre, ou colle directement une URL : moviepluto (`.../watch/<slug>/<id>[/<saison>/<épisode>]`) ou zone-telechargement (`.../?p=film&id=<id>-<slug>`). (`python main.py films` sans le menu cherche les deux types ; `--kind film|serie` force un type.)
+2. **Langue** : `1 = VF` (movix, + zone si clé AllDebrid) ou `2 = VOSTFR / VOST` (moviepluto). Demandé une fois par session (sautée si `--lang` est passé ou si une langue par défaut est fixée dans les Réglages). Puis `1` = rechercher par titre, ou colle directement une URL : movix (`.../watch/movie/<id>` ou `.../watch/tv/<id>/<saison>/<épisode>`), moviepluto (`.../watch/<slug>/<id>[/<saison>/<épisode>]`) ou zone-telechargement (`.../?p=film&id=<id>-<slug>`). (`python main.py films` sans le menu cherche les deux types ; `--kind film|serie` force un type.)
 2. **Résultat** : les résultats sont **regroupés par source** (un en-tête par site, ~**10 par source**, soit jusqu'à 20 au total avec les deux), chaque ligne indiquant **Film** ou **Série** et l'année. Choisir le numéro (la numérotation est globale, 1..N).
 3. **Série** : choisir la/les **saison(s)** (ex. `1`, `1-3`, Entrée = toutes), puis les **épisodes** (ex. `1-5`, `1,3,5`, Entrée = tous).
 4. **Chemin** : Entrée = dossier Films & Séries, ou un autre chemin.
@@ -290,13 +290,14 @@ Créez une bibliothèque Plex **Films** (agent « Films ») sur `<dossier>/Films
 | --- | --- |
 | `--search "<titre>"` | recherche directe |
 | `--kind film\|serie` | limite la recherche aux films ou aux séries (défaut : les deux) |
-| `--lang vf\|vostfr` | langue : **VF** (zone, films seulement) ou **VOSTFR / VOST** (moviepluto). Défaut : demandé (ou le réglage « langue par défaut ») |
-| `--url <URL>` | film / série directement (moviepluto `.../watch/<slug>/<id>[/<saison>/<épisode>]` ou zone `.../?p=film&id=<id>-<slug>`) |
+| `--lang vf\|vostfr` | langue : **VF** (movix films & séries, + zone si clé AllDebrid) ou **VOSTFR / VOST** (moviepluto). Défaut : demandé (ou le réglage « langue par défaut ») |
+| `--url <URL>` | film / série directement (movix `.../watch/movie\|tv/<id>[/<saison>/<épisode>]`, moviepluto `.../watch/<slug>/<id>[/<saison>/<épisode>]` ou zone `.../?p=film&id=<id>-<slug>`) |
 | `--subtitles fr,vo` | sous-titres VOST en sidecar : `fr,vo` (défaut), `fr`, `vo`, `off`, ou des codes (ex. `fr,en`). Mémorisé |
 | `--sub-fps 25` | recale les sous-titres VOST qui **dérivent** (synchro au début puis décalage qui grandit) : fréquence d'origine des sous-titres, en général `25` (PAL). Vide = aucun recalage. Mémorisé |
 | `--moviepluto-server <serveur>` | lecteur moviepluto à utiliser pour le VOSTFR : nom de fruit (`BLUEBERRY`, `APRICOT`…) ou domaine (`vidzee`, `cinemaos`…). Vide = **Vidnest (défaut)**, `all` = tous les essayer. Mémorisé |
 | `--moviepluto-site <URL>` | si moviepluto change de domaine (mémorisé) |
-| `--tmdb-key "<clé>"` | clé API TMDB (gratuite, [themoviedb.org](https://www.themoviedb.org/settings/api)) pour la recherche VOSTFR moviepluto (mémorisée en local, **jamais commitée**) |
+| `--movix-site <URL>` | si movix change de domaine (ex. `https://movix.taxi` ; mémorisé) |
+| `--tmdb-key "<clé>"` | clé API TMDB (gratuite, [themoviedb.org](https://www.themoviedb.org/settings/api)) pour la recherche par titre (movix, moviepluto ; mémorisée en local, **jamais commitée**) |
 | `--alldebrid-key "<clé>"` | clé API AllDebrid pour activer zone-telechargement (mémorisée en local, **jamais commitée**) |
 | `--zone-site <URL>` | si zone-telechargement change de domaine (mémorisé) |
 | `--season <N>` | saison(s) d'une série (ex. `1`, `1-3`, `all`) |
@@ -305,6 +306,28 @@ Créez une bibliothèque Plex **Films** (agent « Films ») sur `<dossier>/Films
 | `--quality 720\|1080\|1440\|2160\|best` | qualité max (défaut 1080p, mémorisée) |
 | `--threads <N>` | morceaux/connexions en parallèle (défaut 32, mémorisé) |
 | `--browser-visible` | navigateur visible pour ouvrir les lecteurs moviepluto (nécessite un écran) |
+
+### VF via movix (sans débrideur)
+
+**movix** est la source **VF par défaut** : films **et** séries, **sans aucune clé** (ni AllDebrid, ni même TMDB si tu colles une URL). Choisis **VF** au lancement (`1` dans le menu, ou `--lang vf`).
+
+Comme moviepluto, movix est une **façade indexée par id TMDB** : il n'héberge rien et agrège des **lecteurs tiers** récupérés via son API (`api.movix.taxi`). La plupart de ces hébergeurs (**uqload, lulustream, filemoon, voe, vidmoly**…) sont déjà gérés par les **extracteurs du projet**, donc le flux `.m3u8`/`.mp4` est capté **côté serveur** — pas de navigateur à ouvrir. Le programme **classe les lecteurs** en mettant en tête ceux qu'il sait extraire et ceux **sans publicité**, et essaie les suivants en secours.
+
+> **Les « pubs » de movix** (pop-ups déclenchées par un clic sur le site) ne sont **jamais ouvertes** : on lit directement l'API et on confie l'URL du lecteur aux extracteurs, donc **rien à regarder ni à simuler**.
+
+**Chercher par titre** : movix s'appuie sur TMDB. Ajoute une **clé TMDB gratuite** une fois (`--tmdb-key "TA_CLÉ"`, partagée avec moviepluto), ou **colle directement une URL movix** (l'id TMDB y figure) :
+
+```bash
+python main.py films --url "https://movix.miami/watch/movie/671"          # un film
+python main.py films --url "https://movix.miami/watch/tv/1399/1/1"         # un épisode (S01E01)
+python main.py films --search "Harry Potter" --lang vf                     # recherche (clé TMDB)
+```
+
+Notes :
+
+- **Cloudflare** : l'API movix est protégée par Cloudflare ; le projet la contacte via `curl_cffi` (déjà requis, comme pour zone-telechargement). Depuis certaines IP (VPN, datacenter) Cloudflare peut bloquer malgré tout — le programme le signale alors clairement.
+- **Séries** : pour une série, movix fournit surtout ses propres lecteurs (embedorigin, vidara…) ; selon le titre, l'extraction peut être moins fiable que pour les films — le VOSTFR via moviepluto reste une alternative.
+- `--movix-site <URL>` si le domaine change (ex. `https://movix.taxi`).
 
 ### VF via zone-telechargement + AllDebrid
 
@@ -323,7 +346,7 @@ Pour un film trouvé sur zone-telechargement, toutes les **versions/qualités** 
 
 Notes :
 
-- **Films seulement** côté zone-telechargement pour l'instant (les séries passent par moviepluto, en VOSTFR).
+- **Films seulement** côté zone-telechargement (pour les séries VF, c'est movix ; en VOSTFR, moviepluto).
 - Le **plafond `--quality`** ne s'applique pas à ces fichiers : on récupère exactement la version choisie (donc choisis la qualité dans la liste). En mode non-interactif, c'est la meilleure qui est prise.
 - Si un fichier est une **archive multi-parties** (`.rar`, `.001`…), il est récupéré tel quel : la décompression automatique n'est pas encore gérée.
 - `--zone-site <URL>` si le domaine du site change.
