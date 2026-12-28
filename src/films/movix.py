@@ -225,6 +225,25 @@ class Movix:
             self._add(out, seen, link.get("url") if isinstance(link, dict) else link)
         return out
 
+    def available_episodes(self, media):
+        """[(saison, épisode)] disponibles sur Movix pour cette série (via
+        api/links/tv), triés et dédoublonnés — sans clé TMDB."""
+        if not media.is_series:
+            return []
+        data = (self._api_get(f"/api/links/tv/{media.id}") or {}).get("data") or []
+        eps = set()
+        for entry in data if isinstance(data, list) else []:
+            if not isinstance(entry, dict) or not entry.get("links"):
+                continue
+            s, e = entry.get("season_number"), entry.get("episode_number")
+            if s is None or e is None:
+                continue
+            try:
+                eps.add((int(s), int(e)))
+            except (TypeError, ValueError):
+                continue
+        return sorted(eps)
+
     def _tv_sources(self, media, season, episode):
         if season is None or episode is None:
             return []

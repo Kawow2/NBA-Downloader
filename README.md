@@ -392,6 +392,47 @@ Plex (comme Jellyfin / Kodi) les détecte automatiquement et les propose comme p
 
 > moviepluto est une façade vers des lecteurs tiers qui changent souvent : si un serveur cesse de fonctionner, essaies-en un autre et fige-le.
 
+## Watchlist Plex → téléchargement automatique (`plex-watch`)
+
+Tu ajoutes des films / séries à ta **watchlist Plex** (dans Plex, bouton « + » / « Ajouter à la watchlist »), et le serveur **télécharge automatiquement les nouveautés** via Movix (VF, meilleure qualité dispo), rangées pour Plex. Chaque élément de la watchlist porte son **id TMDB** — exactement ce que Movix utilise — donc aucune clé TMDB n'est nécessaire.
+
+Un passage, toutes les heures : lit la watchlist → ne garde que les **nouveautés** → télécharge (film = le film ; série = **tous les épisodes dispos sur Movix, une fois**) → **mail** « <titre> téléchargé » (réglage mail **partagé** avec nba-watch).
+
+**Réglage (sur le serveur Plex, une fois) :**
+
+```bash
+# 1) Token du compte Plex (jamais commité). Où le trouver : ouvre un titre dans
+#    Plex (navigateur) → ⋮ → « Obtenir les informations » → « Afficher le XML » ;
+#    le X-Plex-Token=... est dans l'URL. (support.plex.tv « Finding an auth token »)
+./start.sh --no-tmux plex-watch --plex-token "VOTRE_TOKEN"
+
+# 2) Vérifie que la watchlist est bien lue (ne télécharge rien) :
+./start.sh --no-tmux plex-watch --dry-run
+
+# 3) Mails (partagé avec nba-watch ; saute si déjà réglé) :
+./start.sh --no-tmux plex-watch --setup-mail
+
+# 4) Séries : navigateur headless requis (lecteurs Movix sans extracteur) :
+.venv/bin/pip install playwright && .venv/bin/python -m playwright install chromium
+
+# 5) Passage automatique toutes les heures (systemd ou cron) :
+./install-plex-watch.sh
+```
+
+Au **tout premier passage**, la watchlist actuelle est seulement **mémorisée** (rien téléchargé) : seuls les **ajouts suivants** sont pris. Pour récupérer la watchlist actuelle tout de suite : `./start.sh --no-tmux plex-watch --catch-up`.
+
+| Commande | Effet |
+| --- | --- |
+| `plex-watch` | un passage (normalement lancé par le timer) |
+| `plex-watch --dry-run` | montre ce qui serait fait, sans rien télécharger |
+| `plex-watch --plex-token "TOKEN"` | enregistre le token Plex |
+| `plex-watch --catch-up` | télécharge aussi la watchlist **actuelle** (pas que les ajouts) |
+| `plex-watch --list` | watchlist vue par Plex + état mémorisé |
+| `plex-watch --setup-mail` / `--test-mail` | réglage / test des mails (partagé avec nba-watch) |
+| `./install-plex-watch.sh --status` / `--uninstall` | état / suppression du timer |
+
+Notes : qualité = **streaming VF** (720–1080p, pas de BluRay sans débrideur). Les **séries** sont **best-effort** (lecteurs Movix + navigateur) ; un titre sans id TMDB côté Plex est ignoré. Config / mémoire en local : `plex-watch.json`, `plex-watch-state.json` (jamais commités). Log : `logs/plex-watch.log`.
+
 ---
 
 <div align="center"> 
