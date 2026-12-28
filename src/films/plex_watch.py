@@ -354,9 +354,11 @@ def run_pass(cfg, state, dest, dry_run=False, catch_up=False):
     clear_alert(state, "plex")
     print_status(f"Watchlist Plex : {len(watchlist)} titre(s).", "info")
 
-    # Premier passage : on mémorise la watchlist actuelle comme base (sans rien
-    # télécharger), sauf --catch-up.
-    if not state.get("initialized") and not catch_up:
+    # Premier passage (jamais rien traité) : on mémorise la watchlist actuelle
+    # comme base, sans rien télécharger, sauf --catch-up. Si des titres sont
+    # déjà en mémoire (un --catch-up a déjà tourné), on ne re-mémorise pas :
+    # on enchaîne sur le téléchargement incrémental (et on reprend les échecs).
+    if not state.get("initialized") and not catch_up and not state.get("items"):
         for it in watchlist:
             if it["tmdb"]:
                 state["items"].setdefault(item_key(it),
@@ -369,6 +371,14 @@ def run_pass(cfg, state, dest, dry_run=False, catch_up=False):
                      "seront téléchargés. Pour récupérer la watchlist actuelle maintenant : "
                      "plex-watch --catch-up.", "success")
         return 0
+
+    # À partir d'ici (passage normal après la base, ou --catch-up) on est
+    # initialisé : les passages suivants ne doivent plus re-mémoriser la base
+    # (sinon un titre en échec serait marqué « fait » sans jamais être repris).
+    if not state.get("initialized"):
+        state["initialized"] = True
+        if not dry_run:
+            save_state(state)
 
     # Nouveautés à traiter.
     todo = []
