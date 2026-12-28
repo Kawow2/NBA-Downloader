@@ -326,7 +326,7 @@ python main.py films --search "Harry Potter" --lang vf                     # rec
 Notes :
 
 - **Cloudflare** : l'API movix est protégée par Cloudflare ; le projet la contacte via `curl_cffi` (déjà requis, comme pour zone-telechargement). Depuis certaines IP (VPN, datacenter) Cloudflare peut bloquer malgré tout — le programme le signale alors clairement.
-- **Séries** : pour une série, movix fournit surtout ses propres lecteurs (embedorigin, vidara…) ; selon le titre, l'extraction peut être moins fiable que pour les films — le VOSTFR via moviepluto reste une alternative.
+- **Séries** : pour une série, movix fournit surtout ses **propres lecteurs** (embedorigin, vidara…), sans extracteur dédié. Ils sont alors **ouverts dans un navigateur headless** (Playwright, comme moviepluto — proposé à l'installation au premier besoin) pour y capter le flux. C'est **best-effort** : selon le titre, un lecteur peut ne rien donner — le VOSTFR via moviepluto reste une alternative. (Les **films**, eux, passent surtout par des hébergeurs connus, sans navigateur.)
 - `--movix-site <URL>` si le domaine change (ex. `https://movix.taxi`).
 
 ### VF via zone-telechargement + AllDebrid

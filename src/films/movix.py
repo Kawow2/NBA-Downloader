@@ -169,6 +169,11 @@ class Movix:
         src.provider = self
         src.page_referer = self.base + "/"
         src._movix_known = _known_host(url)
+        # Hébergeur sans extracteur dédié (embeds propres à Movix : embedorigin,
+        # vidara…) : on le capte dans un navigateur headless plutôt que via
+        # yt-dlp, qui ne les connaît pas. Les hébergeurs connus restent en
+        # extraction directe (rapide, sans navigateur).
+        src.needs_resolve = not src._movix_known
         q = (quality or "").lower()
         src._movix_noad = ("pas de pub" in q) or ("publicit" not in q)
         out.append(src)

@@ -516,58 +516,67 @@ def _maybe_subtitles(provider, src, out_path, media, season, episode):
         print_status(f"Sous-titres : échec ({str(e)[:100]})", "warning")
 
 
-def _download_resolved(provider, media, out_path, ordered, season, episode):
-    """Lecteurs à résoudre (moviepluto) : un navigateur ouvre chaque lecteur,
-    capte le flux .m3u8 (+ sous-titres), puis on télécharge le flux. Un seul
-    navigateur sert pour tous les lecteurs essayés."""
+def _get_resolver(state):
+    """Navigateur headless (moviepluto_resolve) créé à la demande et réutilisé
+    pour tous les lecteurs d'un même média. Renvoie le résolveur, ou None si
+    Playwright est indisponible (dans ce cas on ne redemande plus)."""
+    if state.get("resolver") is not None:
+        return state["resolver"]
+    if state.get("resolve_off"):
+        return None
     from src.films import moviepluto_resolve as mpr
     if not mpr.available():
-        print_status("Playwright est requis pour extraire les lecteurs moviepluto.", "error")
+        print_status("Playwright est requis pour extraire ces lecteurs (navigateur).", "error")
         if sys.stdin.isatty() and yes("L'installer maintenant (~1 min, une seule fois) ?", default=True):
             mpr.install(status=print_status)
         if not mpr.available():
             print_status(f"À installer à la main : {mpr.install_hint()}", "info")
-            return False
+            state["resolve_off"] = True
+            return None
     resolver = mpr.MoviePlutoResolver(status=print_status, headless=not _browser_visible)
     if not resolver.start():
+        state["resolve_off"] = True
+        return None
+    state["resolver"] = resolver
+    return resolver
+
+
+def _download_resolved_source(resolver, provider, media, src, out_path, season, episode):
+    """Ouvre un lecteur JS dans le navigateur, capte son flux .m3u8 (+ sous-
+    titres) et le télécharge. True si enregistré."""
+    print_status("Ouverture du lecteur dans le navigateur (capture du flux)…", "loading")
+    info = resolver.resolve(src.url, getattr(src, "page_referer", None))
+    if not info or not info.get("stream"):
+        print_status("Aucun flux capté sur ce lecteur, suivant…", "warning")
         return False
+    if info.get("subtitles"):
+        src.subtitles = info["subtitles"]
+    stream = info["stream"]
+    ref = info.get("referer") or getattr(src, "page_referer", None)
+    # Pour les sous-titres : viser le flux capté (.mpd/.m3u8 embarque souvent
+    # les pistes texte) plutôt que la page du lecteur.
+    src.resolved_stream = stream
+    src.resolved_referer = ref
+    print_status(f"Flux capté : {stream[:90]}…", "success")
+    if not download_part(stream, out_path, page_url=ref):
+        print_status(f"Téléchargement du flux échoué (« {src.describe()} »), lecteur suivant…", "warning")
+        return False
+    # Beaucoup de flux (moviepluto, movix) sont en HEVC taggé hev1 : on retague
+    # en hvc1 (sans ré-encodage) pour que Plex lise image ET son correctement.
     try:
-        for i, src in enumerate(ordered, 1):
-            print_separator(title=f"LECTEUR {i}/{len(ordered)} · {src.describe()}")
-            print_status("Ouverture du lecteur dans le navigateur (capture du flux)…", "loading")
-            info = resolver.resolve(src.url, getattr(src, "page_referer", None))
-            if not info or not info.get("stream"):
-                print_status("Aucun flux capté sur ce lecteur, suivant…", "warning")
-                continue
-            if info.get("subtitles"):
-                src.subtitles = info["subtitles"]
-            stream, ref = info["stream"], info.get("referer") or getattr(src, "page_referer", None)
-            # Pour les sous-titres : viser le flux capté (.mpd/.m3u8 embarque
-            # souvent les pistes texte) plutôt que la page du lecteur.
-            src.resolved_stream = stream
-            src.resolved_referer = ref
-            print_status(f"Flux capté : {stream[:90]}…", "success")
-            if download_part(stream, out_path, page_url=ref):
-                # Beaucoup de flux moviepluto sont en HEVC taggé hev1 : on
-                # retague en hvc1 (sans ré-encodage) pour que Plex lise image
-                # ET son correctement.
-                try:
-                    ensure_hvc1(out_path)
-                except Exception:
-                    pass
-                _maybe_subtitles(provider, src, out_path, media, season, episode)
-                print_status(f"Enregistré : {out_path}", "success")
-                return True
-            print_status(f"Téléchargement du flux échoué (« {src.describe()} »), lecteur suivant…", "warning")
-        print_status("Aucun lecteur exploitable (flux non capté ou non téléchargeable).", "error")
-        return False
-    finally:
-        resolver.close()
+        ensure_hvc1(out_path)
+    except Exception:
+        pass
+    _maybe_subtitles(provider, src, out_path, media, season, episode)
+    print_status(f"Enregistré : {out_path}", "success")
+    return True
 
 
 def download_media(provider, media, out_path, season=None, episode=None, prefer=None, sources=None):
     """Télécharge le premier lecteur qui fonctionne (ordonné selon `prefer`).
-    Les sources « téléchargement » (zone) passent par le débrideur."""
+    Chaque lecteur est traité selon son type : débrideur (zone), navigateur
+    (lecteurs JS à résoudre : moviepluto, embeds Movix), ou extraction directe
+    (hébergeurs connus). Un seul navigateur sert pour tout le média."""
     existing = _already_downloaded(out_path)
     if existing:
         print_status(f"Déjà présent : {existing}", "success")
@@ -578,24 +587,33 @@ def download_media(provider, media, out_path, season=None, episode=None, prefer=
         _no_sources_help(provider, media, season, episode)
         return False
     ordered = _ordered_sources(sources, prefer)
-    # Lecteurs moviepluto : pages JS qu'il faut résoudre dans un navigateur
-    # pour en capter le flux .m3u8 (+ sous-titres). Chemin dédié.
-    if any(getattr(s, "needs_resolve", False) for s in ordered):
-        return _download_resolved(provider, media, out_path, ordered, season, episode)
-    for i, src in enumerate(ordered, 1):
-        print_separator(title=f"LECTEUR {i}/{len(ordered)} · {src.describe()}")
-        if getattr(src, "needs_debrid", False):
-            final = _download_via_debrid(provider, src, out_path)
-            if final:
-                print_status(f"Enregistré : {final}", "success")
+    state = {}
+    try:
+        for i, src in enumerate(ordered, 1):
+            print_separator(title=f"LECTEUR {i}/{len(ordered)} · {src.describe()}")
+            if getattr(src, "needs_debrid", False):
+                final = _download_via_debrid(provider, src, out_path)
+                if final:
+                    print_status(f"Enregistré : {final}", "success")
+                    return True
+            elif getattr(src, "needs_resolve", False):
+                resolver = _get_resolver(state)
+                if resolver is None:
+                    continue  # Playwright indisponible : lecteur non résolvable
+                if _download_resolved_source(resolver, provider, media, src, out_path, season, episode):
+                    return True
+                continue  # message déjà affiché par le résolveur
+            elif download_part(src.url, out_path, page_url=getattr(src, "page_referer", None) or (provider.base + "/")):
+                _maybe_subtitles(provider, src, out_path, media, season, episode)
+                print_status(f"Enregistré : {out_path}", "success")
                 return True
-        elif download_part(src.url, out_path, page_url=provider.base + "/"):
-            _maybe_subtitles(provider, src, out_path, media, season, episode)
-            print_status(f"Enregistré : {out_path}", "success")
-            return True
-        print_status(f"Échec sur « {src.describe()} », lecteur suivant…", "warning")
-    print_status("Tous les lecteurs ont échoué.", "error")
-    return False
+            print_status(f"Échec sur « {src.describe()} », lecteur suivant…", "warning")
+        print_status("Tous les lecteurs ont échoué.", "error")
+        return False
+    finally:
+        resolver = state.get("resolver")
+        if resolver:
+            resolver.close()
 
 
 def process_movie(provider, media, dest):
