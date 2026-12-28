@@ -48,6 +48,40 @@ _WATCH_RE = re.compile(r"/watch/(movie|tv)/(\d+)(?:/(\d+))?(?:/(\d+))?", re.I)
 # via yt-dlp sont lents à échouer : on garde les meilleurs en tête, on plafonne).
 _MAX_SOURCES = 12
 
+# Réputation de qualité par hébergeur (les libellés Movix ne donnent pas la
+# résolution) : >0 = sert souvent du 1080p, <0 = plutôt 720p ou moins. Sert à
+# ce que l'« auto » prenne le lecteur le plus net d'abord.
+_HOST_QUALITY = {
+    "filemoon": 2, "voe": 2, "vidoza": 2, "darkibox": 2, "wishonly": 2,
+    "wish": 2, "streamwish": 2, "bigwarp": 2, "emmmmbed": 2, "vidhide": 2,
+    "vidmoly": 1, "dingtezuni": 0,
+    "uqload": -1, "lulustream": -1, "luluvdo": -1, "waaw": -1, "netu": -1,
+    "veev": -1, "listeamed": -1, "vidguard": -1,
+}
+
+_HD_RE = re.compile(r"\b(4k|2160|uhd)\b", re.I)
+_FHD_RE = re.compile(r"\b(1080|fhd)\b|\bhd\b", re.I)
+_SD_RE = re.compile(r"\b(480|360|sd)\b", re.I)
+
+
+def _quality_rank(url, quality):
+    """Note de qualité attendue d'un lecteur : indices du libellé Movix
+    (« HD », « 4K »…) + réputation de l'hébergeur. Plus c'est haut, mieux c'est."""
+    host = (urlparse(url).hostname or "").lower()
+    q = str(quality or "")
+    rank = 0
+    if _HD_RE.search(q):
+        rank += 4
+    elif _FHD_RE.search(q):
+        rank += 2
+    elif _SD_RE.search(q):
+        rank -= 2
+    for name, r in _HOST_QUALITY.items():
+        if name in host:
+            rank += r
+            break
+    return rank
+
 
 def parse_watch_url(url):
     """(type, id, saison, épisode) depuis une URL Movix, ex.
@@ -176,6 +210,7 @@ class Movix:
         src.needs_resolve = not src._movix_known
         q = (quality or "").lower()
         src._movix_noad = ("pas de pub" in q) or ("publicit" not in q)
+        src._movix_rank = _quality_rank(url, quality)
         out.append(src)
 
     def _movie_sources(self, media):
@@ -213,8 +248,9 @@ class Movix:
             out = self._tv_sources(media, season, episode)
         else:
             out = self._movie_sources(media)
-        # Priorité : hébergeur dont on a l'extracteur, puis « sans pub », puis
-        # ordre d'origine (déjà le meilleur côté Movix).
+        # Priorité : hébergeur dont on a l'extracteur (rapide, fiable, sans
+        # navigateur), puis meilleure qualité attendue, puis « sans pub ».
         out.sort(key=lambda s: (not getattr(s, "_movix_known", False),
+                                -getattr(s, "_movix_rank", 0),
                                 not getattr(s, "_movix_noad", True)))
         return out[:_MAX_SOURCES]

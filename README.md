@@ -311,7 +311,9 @@ Créez une bibliothèque Plex **Films** (agent « Films ») sur `<dossier>/Films
 
 **movix** est la source **VF par défaut** : films **et** séries, **sans aucune clé** (ni AllDebrid, ni même TMDB si tu colles une URL). Choisis **VF** au lancement (`1` dans le menu, ou `--lang vf`).
 
-Comme moviepluto, movix est une **façade indexée par id TMDB** : il n'héberge rien et agrège des **lecteurs tiers** récupérés via son API (`api.movix.taxi`). La plupart de ces hébergeurs (**uqload, lulustream, filemoon, voe, vidmoly**…) sont déjà gérés par les **extracteurs du projet**, donc le flux `.m3u8`/`.mp4` est capté **côté serveur** — pas de navigateur à ouvrir. Le programme **classe les lecteurs** en mettant en tête ceux qu'il sait extraire et ceux **sans publicité**, et essaie les suivants en secours.
+Comme moviepluto, movix est une **façade indexée par id TMDB** : il n'héberge rien et agrège des **lecteurs tiers** récupérés via son API (`api.movix.taxi`). La plupart de ces hébergeurs (**uqload, lulustream, filemoon, voe, vidmoly**…) sont déjà gérés par les **extracteurs du projet**, donc le flux `.m3u8`/`.mp4` est capté **côté serveur** — pas de navigateur à ouvrir. Le programme **classe les lecteurs** en mettant en tête ceux qu'il sait extraire, puis par **qualité probable** (filemoon, voe… ~1080p avant uqload/lulustream ~720p) et enfin « sans publicité » ; l'**auto** prend donc le plus net d'abord, les suivants servent de secours. Tu peux aussi **choisir le lecteur à la main** dans la liste (`lecteur · qualité · langue`) plutôt que `0 = auto`.
+
+> Les lecteurs Movix restent du **streaming ré-encodé** (souvent 720–1080p). Pour un film en **BluRay / 4K / REMUX**, passe par **zone-telechargement** (clé AllDebrid) : cherche par **titre** et choisis le résultat « Zone-Téléchargement ».
 
 > **Les « pubs » de movix** (pop-ups déclenchées par un clic sur le site) ne sont **jamais ouvertes** : on lit directement l'API et on confie l'URL du lecteur aux extracteurs, donc **rien à regarder ni à simuler**.
 
