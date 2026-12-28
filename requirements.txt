@@ -6,8 +6,8 @@ pycryptodome
 yt-dlp[default,curl-cffi]
 cloudscraper
 
-# Optionnel — Films & Séries : récupération automatique de la session
-# Cloudflare via un navigateur headless. À installer une seule fois avec :
+# Optionnel — Films & Séries : ouverture des lecteurs moviepluto
+# (VOSTFR) dans un navigateur headless. À installer une seule fois avec :
 #   pip install playwright && playwright install chromium
-# (le programme le propose au premier lancement si absent)
+# (le programme le propose au premier téléchargement si absent)
 # playwright

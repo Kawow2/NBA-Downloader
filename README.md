@@ -4,7 +4,7 @@ Un seul programme, un menu au démarrage :
 
 - **🎌 Anime** : le téléchargeur Anime-Sama / Nakanime de [SertraFurr/anime-sama-nakanime-downloader](https://github.com/SertraFurr/anime-sama-nakanime-downloader) (documentation plus bas), avec en plus des **téléchargements en parallèle** ;
 - **🏀 NBA** : les replays de [basketball-video.com](https://basketball-video.com) en **.mp4** rangés et nommés pour Plex ;
-- **🎬 Films & Séries** : films et séries en **.mp4**, rangés en bibliothèques Plex **Films** et **Séries**, au choix en **VF** ([nakios.rent](https://nakios.rent) streaming **+** zone-telechargement en direct via débrideur pour la 4K / BluRay / REMUX) ou en **VOSTFR / VOST** ([moviepluto](https://moviepluto.cc), avec **sous-titres FR + VO** en sidecar lus par Plex). Le programme demande la langue, puis une recherche trouve le titre et propose les qualités / lecteurs.
+- **🎬 Films & Séries** : films et séries en **.mp4**, rangés en bibliothèques Plex **Films** et **Séries**, au choix en **VF** (films seulement : zone-telechargement en direct via débrideur, jusqu'à la 4K / BluRay / REMUX) ou en **VOSTFR / VOST** ([moviepluto](https://moviepluto.cc), avec **sous-titres FR + VO** en sidecar lus par Plex). Le programme demande la langue, puis une recherche trouve le titre et propose les qualités / lecteurs.
 
 Chaque catégorie a **son propre dossier** (sa bibliothèque Plex), demandé la première fois qu'on l'utilise et modifiable dans **Réglages**.
 
@@ -14,8 +14,8 @@ Chaque catégorie a **son propre dossier** (sa bibliothèque Plex), demandé la 
 ╚══════════════════════════════════════════════════════════════╝
   1. 🎌 Anime           (anime-sama, nakanime)        → /srv/plex/Anime
   2. 🏀 NBA             (basketball-video.com)        → /srv/plex/Sports/NBA
-  3. 🎬 Films           (VF : nakios, zone · VOSTFR : moviepluto) → /srv/plex/Films
-  4. 📺 Séries          (VF : nakios · VOSTFR : moviepluto)       → /srv/plex/Séries
+  3. 🎬 Films           (VF : zone · VOSTFR : moviepluto) → /srv/plex/Films
+  4. 📺 Séries          (VOSTFR : moviepluto)             → /srv/plex/Séries
   5. ⚙️  Réglages (dossiers, parallélisme, qualité)
   q. Quitter
 ```
@@ -65,7 +65,7 @@ Si Windows refuse d'exécuter le script : `Set-ExecutionPolicy -Scope CurrentUse
 
 Sans `anime`/`nba`/`films`, les options propres à un seul programme (ex. `--quality`, `--season`), ou l'adresse donnée à `--url`, suffisent à choisir.
 
-## Réglages (menu `4`)
+## Réglages (menu `5`)
 
 | Réglage | Défaut |
 | --- | --- |
@@ -78,17 +78,16 @@ Sans `anime`/`nba`/`films`, les options propres à un seul programme (ex. `--qua
 | NBA : qualité max | 1080p |
 | Films : morceaux téléchargés en parallèle | 32 |
 | Films : qualité max | 1080p |
-| Films : endpoint des lecteurs (avancé) | auto |
 
-Tout est mémorisé dans `src/utils/config/config.json`. Le réglage `11` optimise les `.mp4` déjà présents dans les trois dossiers.
+Tout est mémorisé dans `src/utils/config/config.json`. Le réglage `15` optimise les `.mp4` déjà présents dans les trois dossiers.
 
 ### Faststart (« Web Optimized »)
 
-Chaque `.mp4` téléchargé (anime, NBA et films/séries) a son index au **début** du fichier : Plex démarre la lecture tout de suite au lieu de parcourir tout le fichier. Les fichiers qui ne l'ont pas sont réécrits automatiquement à la fin du téléchargement (copie sans ré-encodage, quelques secondes à une minute selon le disque). Pour les fichiers téléchargés avant cette version : `python main.py --faststart "/mnt/plexmedia/Vidéos"` (ou `4. Réglages` → `11`).
+Chaque `.mp4` téléchargé (anime, NBA et films/séries) a son index au **début** du fichier : Plex démarre la lecture tout de suite au lieu de parcourir tout le fichier. Les fichiers qui ne l'ont pas sont réécrits automatiquement à la fin du téléchargement (copie sans ré-encodage, quelques secondes à une minute selon le disque). Pour les fichiers téléchargés avant cette version : `python main.py --faststart "/mnt/plexmedia/Vidéos"` (ou `5. Réglages` → `15`).
 
 La même commande **répare le son** des épisodes anime convertis par les versions précédentes (son muet ou qui grésille) : la conversion `.ts` → `.mp4` y enregistrait une fréquence audio fausse (48000 Hz au lieu de 44100 Hz, par ex.). La vraie fréquence est retrouvée d'après la durée, et les données audio sont gardées telles quelles, sans ré-encodage.
 
-Elle **retague aussi le HEVC `hev1` → `hvc1`** (sans ré-encodage) : beaucoup de flux VOSTFR (moviepluto) sont en HEVC taggé `hev1`, que certains clients Plex (navigateur, Apple, TV) lisent mal — **image ou son absents**. Le retag corrige ça et il est appliqué automatiquement aux téléchargements moviepluto. Pour un fichier déjà pris : `4. Réglages → 16` (ou `python main.py --faststart "<dossier>"`).
+Elle **retague aussi le HEVC `hev1` → `hvc1`** (sans ré-encodage) : beaucoup de flux VOSTFR (moviepluto) sont en HEVC taggé `hev1`, que certains clients Plex (navigateur, Apple, TV) lisent mal — **image ou son absents**. Le retag corrige ça et il est appliqué automatiquement aux téléchargements moviepluto. Pour un fichier déjà pris : `5. Réglages → 15` (ou `python main.py --faststart "<dossier>"`).
 
 ## Serveur Plex sur un portable Linux
 
@@ -257,15 +256,15 @@ Si le site est derrière Cloudflare, le programme demande le cookie `cf_clearanc
 
 Films et séries en `.mp4` prêts pour Plex, en **VF** ou en **VOSTFR / VOST**. À chaque lancement, le programme demande la **langue** voulue (menu ou `--lang vf|vostfr`), qui détermine les sources utilisées :
 
-- **VF** — **[nakios.rent](https://nakios.rent)** (**streaming**, API au format TMDB, films **et** séries) **+ zone-telechargement** (**téléchargement direct** 1fichier / Uptobox / Rapidgator… via une **clé [AllDebrid](https://alldebrid.com)**, qualités souvent bien meilleures : **BluRay, 4K, REMUX** ; films seulement). Le téléchargement réutilise tout le moteur de la partie NBA (extracteurs VOE / Uqload / Filemoon / Vidmoly / Sibnet…, yt-dlp, multi-connexions, fusion, faststart).
-- **VOSTFR / VOST** — **[moviepluto](https://moviepluto.cc)** (films **et** séries). moviepluto n'héberge rien : c'est une façade vers une quinzaine de **lecteurs tiers** indexés par **id TMDB** (vidzee, cinemaos, vidup, filmu…), présentés sous des noms de fruits (APPLE, BLUEBERRY…). Pour **chercher par titre**, moviepluto utilise TMDB : soit une **clé TMDB gratuite** (`--tmdb-key`, recommandé, indépendant), soit la session nakios si elle est encore valide ; sinon, **colle directement une URL moviepluto** (l'id TMDB y est). **Les sous-titres FR et VO sont téléchargés en fichiers « sidecar » à côté du `.mp4`** (voir plus bas), activables/désactivables dans Plex.
+- **VF** — **zone-telechargement** (**téléchargement direct** 1fichier / Uptobox / Rapidgator… via une **clé [AllDebrid](https://alldebrid.com)**, en **BluRay, 4K, REMUX** ; **films seulement**).
+- **VOSTFR / VOST** — **[moviepluto](https://moviepluto.cc)** (films **et** séries). moviepluto n'héberge rien : c'est une façade vers une quinzaine de **lecteurs tiers** indexés par **id TMDB** (vidzee, cinemaos, vidup, filmu…), présentés sous des noms de fruits (APPLE, BLUEBERRY…). Pour **chercher par titre**, moviepluto utilise TMDB, avec une **clé TMDB gratuite** (`--tmdb-key`) ; sinon, **colle directement une URL moviepluto** (l'id TMDB y est). **Les sous-titres FR et VO sont téléchargés en fichiers « sidecar » à côté du `.mp4`** (voir plus bas), activables/désactivables dans Plex.
 
-En VF, une **recherche interroge les deux sites à la fois** : chaque résultat est étiqueté par sa source (`[Nakios]` / `[Zone-Téléchargement]`), et pour le titre choisi la liste des qualités disponibles s'affiche, **meilleure d'abord**. Chaque source reste utilisable seule : sans session Nakios mais avec une clé AllDebrid, seul zone-telechargement est actif, et inversement.
+Les **séries** n'existent qu'en VOSTFR : le menu « Séries » passe directement sur moviepluto, sans demander la langue.
 
 ## Déroulement
 
 1. **Menu principal** : choisis **3 = Films** ou **4 = Séries** — la recherche est alors déjà filtrée sur ce type (bandeau « Filtre : … uniquement »).
-2. **Langue** : `1 = VF` (nakios / zone) ou `2 = VOSTFR / VOST` (moviepluto). Demandé une fois par session (sautée si `--lang` est passé ou si une langue par défaut est fixée dans les Réglages). Puis `1` = rechercher par titre, ou colle directement une URL : moviepluto (`.../watch/<slug>/<id>[/<saison>/<épisode>]`), `nakios.rent` (`.../series/<id>`, `.../film/<id>`) ou zone-telechargement (`.../?p=film&id=<id>-<slug>`). (`python main.py films` sans le menu cherche les deux types ; `--kind film|serie` force un type.)
+2. **Langue** : `1 = VF` (zone) ou `2 = VOSTFR / VOST` (moviepluto). Demandé une fois par session (sautée si `--lang` est passé ou si une langue par défaut est fixée dans les Réglages). Puis `1` = rechercher par titre, ou colle directement une URL : moviepluto (`.../watch/<slug>/<id>[/<saison>/<épisode>]`) ou zone-telechargement (`.../?p=film&id=<id>-<slug>`). (`python main.py films` sans le menu cherche les deux types ; `--kind film|serie` force un type.)
 2. **Résultat** : les résultats sont **regroupés par source** (un en-tête par site, ~**10 par source**, soit jusqu'à 20 au total avec les deux), chaque ligne indiquant **Film** ou **Série** et l'année. Choisir le numéro (la numérotation est globale, 1..N).
 3. **Série** : choisir la/les **saison(s)** (ex. `1`, `1-3`, Entrée = toutes), puis les **épisodes** (ex. `1-5`, `1,3,5`, Entrée = tous).
 4. **Chemin** : Entrée = dossier Films & Séries, ou un autre chemin.
@@ -291,13 +290,13 @@ Créez une bibliothèque Plex **Films** (agent « Films ») sur `<dossier>/Films
 | --- | --- |
 | `--search "<titre>"` | recherche directe |
 | `--kind film\|serie` | limite la recherche aux films ou aux séries (défaut : les deux) |
-| `--lang vf\|vostfr` | langue : **VF** (nakios / zone) ou **VOSTFR / VOST** (moviepluto). Défaut : demandé (ou le réglage « langue par défaut ») |
-| `--url <URL>` | film / série directement (moviepluto `.../watch/<slug>/<id>[/<saison>/<épisode>]`, nakios `.../series/<id>`, `.../film/<id>` ou zone `.../?p=film&id=<id>-<slug>`) |
+| `--lang vf\|vostfr` | langue : **VF** (zone, films seulement) ou **VOSTFR / VOST** (moviepluto). Défaut : demandé (ou le réglage « langue par défaut ») |
+| `--url <URL>` | film / série directement (moviepluto `.../watch/<slug>/<id>[/<saison>/<épisode>]` ou zone `.../?p=film&id=<id>-<slug>`) |
 | `--subtitles fr,vo` | sous-titres VOST en sidecar : `fr,vo` (défaut), `fr`, `vo`, `off`, ou des codes (ex. `fr,en`). Mémorisé |
 | `--sub-fps 25` | recale les sous-titres VOST qui **dérivent** (synchro au début puis décalage qui grandit) : fréquence d'origine des sous-titres, en général `25` (PAL). Vide = aucun recalage. Mémorisé |
 | `--moviepluto-server <serveur>` | lecteur moviepluto à utiliser pour le VOSTFR : nom de fruit (`BLUEBERRY`, `APRICOT`…) ou domaine (`vidzee`, `cinemaos`…). Vide = **Vidnest (défaut)**, `all` = tous les essayer. Mémorisé |
 | `--moviepluto-site <URL>` | si moviepluto change de domaine (mémorisé) |
-| `--tmdb-key "<clé>"` | clé API TMDB (gratuite, [themoviedb.org](https://www.themoviedb.org/settings/api)) pour la recherche VOSTFR moviepluto indépendamment de nakios (mémorisée en local, **jamais commitée**) |
+| `--tmdb-key "<clé>"` | clé API TMDB (gratuite, [themoviedb.org](https://www.themoviedb.org/settings/api)) pour la recherche VOSTFR moviepluto (mémorisée en local, **jamais commitée**) |
 | `--alldebrid-key "<clé>"` | clé API AllDebrid pour activer zone-telechargement (mémorisée en local, **jamais commitée**) |
 | `--zone-site <URL>` | si zone-telechargement change de domaine (mémorisé) |
 | `--season <N>` | saison(s) d'une série (ex. `1`, `1-3`, `all`) |
@@ -305,100 +304,9 @@ Créez une bibliothèque Plex **Films** (agent « Films ») sur `<dossier>/Films
 | `--dest <chemin>` | dossier de destination sans poser la question |
 | `--quality 720\|1080\|1440\|2160\|best` | qualité max (défaut 1080p, mémorisée) |
 | `--threads <N>` | morceaux/connexions en parallèle (défaut 32, mémorisé) |
-| `--site <URL>` | si le site change de domaine (mémorisé) |
-| `--browser-visible` / `--no-browser` | navigateur de session visible / désactivé (voir ci-dessous) |
-| `--cookie "<cookie>"` / `--user-agent "<ua>"` | session passée à la main (repli, mémorisés) — voir ci-dessous |
-| `--profile-id <id>` | valeur de l'en-tête `x-profile-id` (mémorisée) |
-| `--sources-path <gabarit>` | endpoint des lecteurs, ex. `/api/movie/{id}/sources` (mémorisé) |
-| `--debug` | enregistre les réponses de l'API dans `./debug` |
+| `--browser-visible` | navigateur visible pour ouvrir les lecteurs moviepluto (nécessite un écran) |
 
-### Session (Cloudflare) — automatique
-
-Le site est derrière **Cloudflare** et son API n'ouvre qu'avec une **session** (le `credentials: include` du site). Le programme s'en occupe **tout seul** : au lancement, il ouvre un **navigateur headless** ([Playwright](https://playwright.dev)) qui passe Cloudflare, récupère les cookies (`cf_clearance`, `nk_verified`) et le User-Agent, les mémorise dans `config.json` (non versionné) et les **renouvelle automatiquement** à l'expiration. **Aucun cookie à coller.**
-
-Playwright n'est à installer **qu'une fois** (le programme propose de le faire au premier lancement), sinon à la main :
-
-```bash
-.venv/bin/python -m pip install playwright && .venv/bin/python -m playwright install chromium
-```
-
-Si Cloudflare bloque le mode **invisible** (il détecte souvent le navigateur headless), le programme bascule tout seul, puis :
-
-- **PC avec écran** : `--browser-visible` ouvre un vrai navigateur visible (passe le challenge bien plus souvent).
-- **Serveur Linux sans écran** : il relance automatiquement un navigateur visible **dans un écran virtuel** si ces deux-là sont installés :
-  ```bash
-  sudo apt install xvfb && .venv/bin/python -m pip install pyvirtualdisplay
-  ```
-- `--no-browser` : désactive le navigateur automatique.
-
-Si rien ne passe (API toujours franchie par le navigateur mais flux refusé), le navigateur **reste ouvert** et sert directement d'API le temps de la session.
-
-**Repli manuel** (Playwright indisponible) : passe la session toi-même avec `--cookie "…" --user-agent "…"` (ou quand le programme le demande) — `F12 → Réseau` → une requête `/api/…` → en-tête `cookie` ; et `F12 → Console → navigator.userAgent`. Le `cf_clearance` est lié à ton IP + navigateur et expire ; c'est un secret, gardé en local, jamais commité.
-
-### Serveur Plex en SSH (sans navigateur) → jeton de session
-
-Un serveur headless (portable Linux auquel tu te connectes en SSH) n'a pas de navigateur pour franchir Cloudflare. Comme le `cf_clearance` est lié à l'**IP publique**, capture la session sur une **machine du même réseau qui a un navigateur** (ton PC fixe) et transfère-la :
-
-1. **Sur le PC fixe** (même réseau que le serveur) :
-   ```
-   python main.py films --export-session          # (ou --export-session --browser-visible)
-   ```
-   Un navigateur s'ouvre, franchit Cloudflare, et le programme imprime une commande `--import-session <jeton>` (le jeton contient cookie, User-Agent, base d'API, profil).
-2. **Sur le serveur** (SSH), colle la commande affichée :
-   ```
-   python main.py films --import-session <jeton>
-   ```
-   Le serveur mémorise la session et vérifie que l'API répond. Ensuite, télécharge normalement — ajoute `--no-browser` pour qu'il n'essaie jamais d'ouvrir un navigateur :
-   ```
-   ./start.sh films --no-browser
-   ```
-
-Le cookie expire au bout de quelques jours (ou si ton IP publique change) : refais l'étape 1 + 2 avec un jeton frais. Le jeton est un secret (il contient ta session) — transfère-le par ton SSH, ne le partage pas.
-
-> Alternative sans jeton : `ssh -X` avec un serveur X sur le PC fixe (VcXsrv sous Windows, XQuartz sous macOS) affiche le navigateur de `--browser-visible` sur ton écran à travers le SSH.
-
-#### Recommandé : télécharger le soir depuis le PC fixe (éteint la journée)
-
-Workflow typique : le **portable** (serveur Plex) reste allumé, mais tu ne télécharges que le **soir**, en SSH depuis ton **PC fixe** (éteint la journée, rallumé le soir). Comme le PC fixe a un écran, c'est lui qui capture la session (Cloudflare se résout tout seul une fois le profil amorcé) et la **pousse** au portable ; le portable n'a besoin d'**aucun navigateur**.
-
-**Prérequis (une fois) :** une **clé SSH** du PC fixe vers le portable (`ssh-keygen` puis `ssh-copy-id user@portable`, ou l'équivalent Windows), pour que le `--push` soit non interactif.
-
-**Amorçage (une seule fois), sur le PC fixe :**
-```powershell
-.\start.ps1 films --export-session --browser-visible --push user@portable
-```
-→ une fenêtre s'ouvre sur ton écran, tu passes Cloudflare (+ une recherche) ; la session est capturée et poussée sur le portable. Le profil du PC fixe est désormais amorcé.
-
-**Chaque soir**, deux commandes sur le PC fixe (allumé) :
-```powershell
-.\start.ps1 films --export-session --push user@portable   # session fraîche -> portable (sans fenêtre, grâce au profil)
-ssh user@portable "cd ~/code/NBA-Downloader && ./start.sh films --no-browser"   # recherche & télécharge
-```
-
-**Pour l'oublier :** fais la 1re commande **automatiquement au démarrage du PC fixe** (ainsi, quand tu le rallumes le soir, le portable a déjà une session fraîche) :
-```
-schtasks /create /tn "nakios-session" /sc ONLOGON ^
-  /tr "C:\code\NBA-Downloader\.venv\Scripts\python.exe C:\code\NBA-Downloader\main.py films --export-session --push user@portable"
-```
-
-PC fixe éteint la journée = aucun souci (tu ne télécharges pas à ce moment-là). S'il se rallume et que Cloudflare redemande une vérification, la fenêtre réapparaît (tu as un écran) : tu cliques, c'est reparti. Le cookie est lié à ton **IP publique** : PC fixe et portable doivent être sur le **même réseau**.
-
-#### Alternative : serveur 100 % autonome (téléchargements planifiés 24/7)
-
-Si tu veux que le **portable télécharge seul** (sans PC fixe du tout, p. ex. à heure fixe), c'est lui qui porte le navigateur, en headless + écran virtuel, avec un profil amorcé une fois :
-```bash
-# sur le portable, une fois :
-sudo apt install xvfb
-.venv/bin/python -m pip install playwright pyvirtualdisplay && .venv/bin/python -m playwright install chromium
-# amorçage une fois (voir le navigateur) : ssh -X user@portable puis ./start.sh films --browser-visible
-# entretien (cron) :
-0 */6 * * * cd ~/code/NBA-Downloader && ./start.sh films --refresh-session >> ~/nakios-refresh.log 2>&1
-```
-Profil + config sur le disque du portable → **survivent au redémarrage**, le cron repart au boot.
-
-Options utiles : `--out fichier` (écrit le jeton au lieu de l'afficher / le pousser), `--profile-dir CHEMIN`, `--no-profile`.
-
-### Deuxième site : zone-telechargement (meilleure qualité) + AllDebrid
+### VF via zone-telechargement + AllDebrid
 
 zone-telechargement est un site de **téléchargement direct** : pas de streaming, mais des fichiers de **bien meilleure qualité** (BluRay, 4K, REMUX). Ses liens pointent vers des hébergeurs (1fichier, Uptobox, Rapidgator, Turbobit…) protégés par **dl-protect**. Pour les récupérer à pleine vitesse, il faut un **débrideur** : [AllDebrid](https://alldebrid.com) (compte requis, essai ou abonnement).
 
@@ -409,13 +317,13 @@ python main.py films --alldebrid-key "VOTRE_CLÉ_ALLDEBRID"
 # → "Clé AllDebrid enregistrée ✅ (compte : <pseudo>)." confirme qu'elle est valide
 ```
 
-La clé est stockée dans `config.json` (non versionné), comme le cookie Cloudflare. Trouve-la sur AllDebrid → **Mon compte → Clés API / applications**.
+La clé est stockée dans `config.json` (non versionné). Trouve-la sur AllDebrid → **Mon compte → Clés API / applications**.
 
-Ensuite, une recherche interroge automatiquement **les deux sites**. Pour un film trouvé sur zone-telechargement, toutes les **versions/qualités** de la page (et sa section « Qualités également disponibles ») sont proposées, meilleure d'abord ; le programme déplie le lien dl-protect via AllDebrid, télécharge le fichier direct en multi-connexions et le range comme les autres (`<dossier>/Films/Titre (Année)/…`). L'extension réelle du fichier est conservée (souvent `.mkv` en 4K) et le faststart Plex est appliqué aux `.mp4`.
+Pour un film trouvé sur zone-telechargement, toutes les **versions/qualités** de la page (et sa section « Qualités également disponibles ») sont proposées, meilleure d'abord ; le programme déplie le lien dl-protect via AllDebrid, télécharge le fichier direct en multi-connexions et le range comme les autres (`<dossier>/Films/Titre (Année)/…`). L'extension réelle du fichier est conservée (souvent `.mkv` en 4K) et le faststart Plex est appliqué aux `.mp4`.
 
 Notes :
 
-- **Films seulement** côté zone-telechargement pour l'instant (les séries passent par Nakios).
+- **Films seulement** côté zone-telechargement pour l'instant (les séries passent par moviepluto, en VOSTFR).
 - Le **plafond `--quality`** ne s'applique pas à ces fichiers : on récupère exactement la version choisie (donc choisis la qualité dans la liste). En mode non-interactif, c'est la meilleure qui est prise.
 - Si un fichier est une **archive multi-parties** (`.rar`, `.001`…), il est récupéré tel quel : la décompression automatique n'est pas encore gérée.
 - `--zone-site <URL>` si le domaine du site change.
@@ -424,30 +332,27 @@ Notes :
 
 Choisis **VOSTFR / VOST** au lancement (`2` dans le menu, ou `--lang vostfr`) : la source devient **moviepluto**.
 
-**Chercher par titre (métadonnées TMDB).** moviepluto indexe par id TMDB. Pour chercher/lister saisons et épisodes, trois cas :
+**Chercher par titre (métadonnées TMDB).** moviepluto indexe par id TMDB. Pour chercher/lister saisons et épisodes, deux cas :
 
-1. **Clé TMDB (recommandé, indépendant de nakios)** — crée une clé gratuite sur [themoviedb.org → Paramètres → API](https://www.themoviedb.org/settings/api) (clé « v3 auth »), puis `python main.py films --tmdb-key "TA_CLÉ"` (ou `Réglages → 12`). La recherche VOSTFR marche alors seule, même si nakios est hors service.
-2. **Session nakios encore valide** — si tu l'as déjà, elle sert de repli pour la recherche (aucun navigateur n'est lancé en VOSTFR).
-3. **Sans l'un ni l'autre** — colle directement une **URL moviepluto** (`.../watch/<slug>/<id>`, ou `.../watch/<slug>/<id>/<saison>/<épisode>` pour un épisode précis) : l'id TMDB y est, aucune recherche nécessaire.
-
-> ⚠️ `nakios.rent` change souvent de domaine (ou tombe) : si la recherche échoue avec « host introuvable », la clé TMDB (cas 1) est la solution la plus fiable pour le VOSTFR.
+1. **Clé TMDB (recommandé)** — crée une clé gratuite sur [themoviedb.org → Paramètres → API](https://www.themoviedb.org/settings/api) (clé « v3 auth »), puis `python main.py films --tmdb-key "TA_CLÉ"` (ou `5. Réglages → 11`).
+2. **Sans clé** — colle directement une **URL moviepluto** (`.../watch/<slug>/<id>`, ou `.../watch/<slug>/<id>/<saison>/<épisode>` pour un épisode précis) : l'id TMDB y est, aucune recherche nécessaire.
 
 **Choisir le bon lecteur (serveur).** moviepluto renvoie vers une quinzaine de lecteurs ; tous n'ont pas le titre, ni du VOSTFR, ni un flux extractible. Repère celui qui marche :
 
 1. Ouvre le titre sur [moviepluto.cc](https://moviepluto.cc) et lance la lecture.
 2. Essaie les **serveurs** (noms de fruits) jusqu'à en trouver un qui joue bien **en VOSTFR**.
-3. Fige-le : `4. Réglages → 13` (ou `--moviepluto-server`), par **nom de fruit** (`BLUEBERRY`, `APRICOT`, `AVOCADO`…) ou par **domaine** (`vidzee`, `cinemaos`, `vidup`…). Correspondances : APPLE→videasy, APRICOT→cinemaos, BANANA→filmu, BLUEBERRY→vidzee, PLUM→vidnest, AVOCADO→vidup.
+3. Fige-le : `5. Réglages → 12` (ou `--moviepluto-server`), par **nom de fruit** (`BLUEBERRY`, `APRICOT`, `AVOCADO`…) ou par **domaine** (`vidzee`, `cinemaos`, `vidup`…). Correspondances : APPLE→videasy, APRICOT→cinemaos, BANANA→filmu, BLUEBERRY→vidzee, PLUM→vidnest, AVOCADO→vidup.
 
 Par défaut (aucun réglage), c'est **Vidnest** qui est utilisé — **un seul lecteur, donc pas d'étape de choix**. Mets `all` pour essayer les 14 serveurs dans l'ordre (utile si Vidnest n'a pas un titre).
 
 Pour cibler le lecteur au plus juste, tu peux aussi copier, dans `F12 → Réseau`, l'URL du lecteur (iframe) ou du flux `.m3u8` pendant la lecture.
 
-**Comment l'extraction marche (important).** Ces lecteurs sont des players JavaScript obfusqués : yt-dlp ne sait pas les lire (`Unsupported URL`). Le programme ouvre donc chaque lecteur dans un **vrai navigateur ([Playwright](https://playwright.dev), déjà requis)**, le laisse démarrer, et **capture le flux `.m3u8` (et les pistes de sous-titres)** qui passent sur le réseau, puis télécharge ce flux. Conséquences :
+**Comment l'extraction marche (important).** Ces lecteurs sont des players JavaScript obfusqués : yt-dlp ne sait pas les lire (`Unsupported URL`). Le programme ouvre donc chaque lecteur dans un **vrai navigateur ([Playwright](https://playwright.dev))**, le laisse démarrer, et **capture le flux `.m3u8` (et les pistes de sous-titres)** qui passent sur le réseau, puis télécharge ce flux. Conséquences :
 
 - **Playwright doit être installé** (le programme le propose au besoin) : `pip install playwright && playwright install chromium`.
 - Si un lecteur ne démarre pas en mode invisible, relance avec **`--browser-visible`** (fenêtre visible, passe mieux les protections).
 - **DNS** : si tu vois `Failed to resolve 'vidlink.pro'` / `'player.vidlove.cc'`, ton DNS/FAI bloque ces domaines. Passe ton DNS sur **1.1.1.1** (Cloudflare) ou **8.8.8.8** (Google) pour débloquer ces lecteurs — sinon ils échoueront aussi dans ton propre navigateur.
-- Épingle le lecteur qui marche (`Réglages → 13`) pour éviter d'essayer les 14 à chaque fois.
+- Épingle le lecteur qui marche (`Réglages → 12`) pour éviter d'essayer les 14 à chaque fois.
 
 **Sous-titres (sidecar Plex).** Par défaut, le **français** et la **VO** (langue originale, souvent l'anglais) sont téléchargés en fichiers à côté de la vidéo :
 
@@ -456,22 +361,11 @@ Films/Inception (2010)/Inception (2010).fr.srt
 Films/Inception (2010)/Inception (2010).en.srt
 ```
 
-Plex (comme Jellyfin / Kodi) les détecte automatiquement et les propose comme pistes **activables/désactivables** dans le lecteur. Les `.vtt` sont convertis en `.srt`. Règle ça avec `--subtitles` ou `4. Réglages → 14` : `fr,vo` (défaut), `fr`, `vo`, `off`, ou des codes séparés par virgule (ex. `fr,en`). La récupération des sous-titres est **best-effort** : elle dépend du lecteur (certains n'en exposent pas).
+Plex (comme Jellyfin / Kodi) les détecte automatiquement et les propose comme pistes **activables/désactivables** dans le lecteur. Les `.vtt` sont convertis en `.srt`. Règle ça avec `--subtitles` ou `5. Réglages → 13` : `fr,vo` (défaut), `fr`, `vo`, `off`, ou des codes séparés par virgule (ex. `fr,en`). La récupération des sous-titres est **best-effort** : elle dépend du lecteur (certains n'en exposent pas).
 
-**Sous-titres qui dérivent (synchro au début, décalage qui grandit).** C'est une désynchro de **fréquence d'images** : les sous-titres viennent d'une source 25 fps (PAL) alors que la vidéo est en 23,976 fps. Le « décalage » de Plex ne corrige qu'un offset fixe, pas une dérive. Utilise **`--sub-fps 25`** (ou `4. Réglages → 15`) : les temps sont réétirés sur la vraie fréquence de la vidéo. Pour un épisode déjà pris avec des sous-titres décalés, supprime-le et retélécharge-le une fois `--sub-fps 25` réglé.
+**Sous-titres qui dérivent (synchro au début, décalage qui grandit).** C'est une désynchro de **fréquence d'images** : les sous-titres viennent d'une source 25 fps (PAL) alors que la vidéo est en 23,976 fps. Le « décalage » de Plex ne corrige qu'un offset fixe, pas une dérive. Utilise **`--sub-fps 25`** (ou `5. Réglages → 14`) : les temps sont réétirés sur la vraie fréquence de la vidéo. Pour un épisode déjà pris avec des sous-titres décalés, supprime-le et retélécharge-le une fois `--sub-fps 25` réglé.
 
-> moviepluto, comme nakios, est une façade vers des lecteurs tiers qui changent souvent : si un serveur cesse de fonctionner, essaies-en un autre et fige-le.
-
-### Si « aucun lecteur trouvé »
-
-La **recherche**, les **détails** et la **liste des saisons/épisodes** suivent l'API TMDB (trouvées automatiquement). En revanche, l'endpoint qui renvoie les **lecteurs vidéo** est propre au site : plusieurs chemins courants sont essayés, mais s'ils échouent, indiquez le bon :
-
-1. Ouvrez un film / un épisode sur le site, `F12 → onglet Réseau`, lancez la **lecture**.
-2. Repérez la requête `/api/...` dont la réponse contient les lecteurs (URL `voe` / `uqload` / `filemoon`… ou un `.m3u8` / `.mp4`).
-3. `4. Réglages` → `10` (ou `--sources-path`), en remplaçant l'id par `{id}` (et, pour les séries, la saison / l'épisode par `{season}` / `{episode}`). Ex. `/api/movie/{id}/sources`, `/api/tv/{id}/season/{season}/episode/{episode}/sources`.
-
-(Si c'est la **recherche** elle-même qui échoue avec « cookie de session requis », voir « Cookie de session » ci-dessus.) `--debug` enregistre les réponses dans `./debug` pour trouver le bon chemin.
-
+> moviepluto est une façade vers des lecteurs tiers qui changent souvent : si un serveur cesse de fonctionner, essaies-en un autre et fige-le.
 
 ---
 

@@ -3,7 +3,7 @@
 # Dans PowerShell, depuis le dossier du projet :
 #     .\start.ps1
 #     .\start.ps1 nba --url "https://basketball-video.com/..."
-#     .\start.ps1 films --url "https://nakios.rent/series/87108"
+#     .\start.ps1 films --url "https://moviepluto.cc/watch/game-of-thrones/1399/1/1"
 # Si Windows bloque le script : Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 #
 # Équivalent manuel :

@@ -10,7 +10,7 @@
 #   ./start.sh --tmux           force the tmux session (also works locally)
 #   ./start.sh --no-tmux        force a plain run, even over SSH
 #   ./start.sh nba --url "https://basketball-video.com/..."
-#   ./start.sh films --url "https://nakios.rent/series/87108"
+#   ./start.sh films --url "https://moviepluto.cc/watch/game-of-thrones/1399/1/1"
 #
 # Manual equivalent:
 #   python3 -m venv .venv && . .venv/bin/activate

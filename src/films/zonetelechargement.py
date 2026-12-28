@@ -19,7 +19,7 @@ import requests
 
 from src.var import DEFAULT_USER_AGENT, print_status
 from src.utils.config.config import get_setting
-from src.films.site import Media, Source, _quality_from, _lang_from
+from src.films.media import Media, Source, _quality_from, _lang_from
 
 DEFAULT_SITE_URL = "https://www.zone-telechargement.skin"
 
