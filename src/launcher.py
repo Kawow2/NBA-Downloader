@@ -31,7 +31,7 @@ REQUIRED_MODULES = ("requests", "bs4", "tqdm", "yt_dlp", "curl_cffi", "Crypto", 
 _ANIME_ONLY = ("--search", "--episodes", "--player", "--fast", "--mp4", "--tool", "--no-mal", "--latest")
 _NBA_ONLY = ("--quality", "--site", "--debug", "--default-dir", "--set-default-dir")
 _FILMS_ONLY = ("--season", "--kind", "--moviepluto-server", "--moviepluto-site",
-               "--subtitles", "--tmdb-key")
+               "--movix-site", "--subtitles", "--tmdb-key")
 _LAUNCHER_OPTS = ("--anime-dir", "--nba-dir", "--films-dir",
                   "--set-anime-dir", "--set-nba-dir", "--set-films-dir", "--faststart")
 
@@ -117,7 +117,7 @@ def guess_category(args):
             return "anime"
         if "basketball-video" in url:
             return "nba"
-        if "moviepluto" in url or re.search(r"/watch/[^/]+/\d+", url):
+        if "moviepluto" in url or "movix" in url or re.search(r"/watch/[^/]+/\d+", url):
             return "films"
     return None
 
@@ -197,7 +197,7 @@ class Launcher:
             films_subfps = self.get_setting("films_subtitles_fps")
             print(f"  10. Films : langue par défaut (VF / VOSTFR)   : "
                   f"{(films_lang or '').upper() or '(demandé à chaque fois)'}")
-            print(f"  11. Films : clé TMDB (recherche VOSTFR)       : {films_tmdb}")
+            print(f"  11. Films : clé TMDB (recherche par titre)    : {films_tmdb}")
             print(f"  12. Films : serveur moviepluto (VOSTFR)       : {films_srv or 'vidnest (défaut)'}")
             print(f"  13. Films : sous-titres VOST (sidecar Plex)   : {films_subs}")
             print(f"  14. Films : sous-titres — recalage fps        : "
@@ -290,8 +290,8 @@ class Launcher:
             print(f"\n{Colors.HEADER}{Colors.BOLD}╔{'═' * w}╗\n║{'ANIME · NBA · FILMS & SÉRIES  DOWNLOADER'.center(w)}║\n╚{'═' * w}╝{Colors.ENDC}")
             print(f"  1. 🎌 Anime           {Colors.DIM}(anime-sama, nakanime)        → {self.folder('anime')}{Colors.ENDC}")
             print(f"  2. 🏀 NBA             {Colors.DIM}(basketball-video.com)        → {self.folder('nba')}{Colors.ENDC}")
-            print(f"  3. 🎬 Films           {Colors.DIM}(VF : zone · VOSTFR : moviepluto) → {os.path.join(self.folder('films'), 'Films')}{Colors.ENDC}")
-            print(f"  4. 📺 Séries          {Colors.DIM}(VOSTFR : moviepluto)             → {os.path.join(self.folder('films'), 'Séries')}{Colors.ENDC}")
+            print(f"  3. 🎬 Films           {Colors.DIM}(VF : movix · VOSTFR : moviepluto) → {os.path.join(self.folder('films'), 'Films')}{Colors.ENDC}")
+            print(f"  4. 📺 Séries          {Colors.DIM}(VF : movix · VOSTFR : moviepluto) → {os.path.join(self.folder('films'), 'Séries')}{Colors.ENDC}")
             print(f"  5. ⚙️  Réglages {Colors.DIM}(dossiers, parallélisme, qualité){Colors.ENDC}")
             print("  q. Quitter")
             choice = _ask("Choix : ").strip().lower()
