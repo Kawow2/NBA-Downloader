@@ -57,7 +57,10 @@ LOG_MAX_SIZE = 10 * 1024 ** 2
 LOG_KEEP = 2 * 1024 ** 2
 _DRY_RUN = False
 
-PLEX_WATCHLIST_URL = "https://metadata.provider.plex.tv/library/sections/watchlist/all"
+# La watchlist a migré de metadata.provider.plex.tv (désormais 404) vers
+# discover.provider.plex.tv ; on essaie discover d'abord, l'ancien hôte en repli.
+PLEX_WATCHLIST_HOSTS = ["https://discover.provider.plex.tv", "https://metadata.provider.plex.tv"]
+PLEX_WATCHLIST_PATH = "/library/sections/watchlist/all"
 PLEX_METADATA_URL = "https://metadata.provider.plex.tv/library/metadata/"
 
 DEFAULT_CONFIG = {
@@ -219,28 +222,32 @@ def _fetch_detail_guids(rating_key, token):
         return []
 
 
-def fetch_watchlist(token):
-    """Liste de la watchlist Plex : [{type: 'movie'/'tv', tmdb, title, year}].
-    Lève PlexError (token invalide, API injoignable)."""
-    if not token:
-        raise PlexError("aucun token Plex (plex-watch --plex-token \"TOKEN\")")
-    out, start, size = [], 0, 100
+def _watchlist_get(url, token, start, size):
+    """Une page de watchlist. Repli sans X-Plex-Container-Size si Plex le
+    rejette (HTTP 400 « Invalid value provided for x-plex-container-size »)."""
+    base = {"X-Plex-Container-Start": start, "includeGuids": 1}
+    r = requests.get(url, headers=_plex_headers(token),
+                     params={**base, "X-Plex-Container-Size": size}, timeout=30)
+    if r.status_code == 400:
+        r = requests.get(url, headers=_plex_headers(token), params=base, timeout=30)
+    return r
+
+
+def _fetch_watchlist_host(url, token):
+    out, start, size = [], 0, 50
     while True:
         try:
-            r = requests.get(PLEX_WATCHLIST_URL, headers=_plex_headers(token),
-                             params={"X-Plex-Container-Start": start,
-                                     "X-Plex-Container-Size": size,
-                                     "includeGuids": 1}, timeout=30)
+            r = _watchlist_get(url, token, start, size)
         except requests.RequestException as e:
             raise PlexError(f"Plex injoignable : {str(e)[:120]}")
         if r.status_code == 401:
             raise PlexError("token Plex refusé (401) : vérifie-le (plex-watch --plex-token)")
         if r.status_code >= 400:
-            raise PlexError(f"Plex a répondu HTTP {r.status_code}")
+            raise PlexError(f"HTTP {r.status_code} sur {url}")
         try:
             mc = (r.json() or {}).get("MediaContainer") or {}
         except ValueError:
-            raise PlexError("réponse Plex illisible (pas du JSON)")
+            raise PlexError(f"réponse Plex illisible (pas du JSON) sur {url}")
         meta = mc.get("Metadata") or []
         for m in meta:
             ptype = (m.get("type") or "").lower()
@@ -254,11 +261,30 @@ def fetch_watchlist(token):
                         "title": m.get("title") or "?",
                         "year": m.get("year"),
                         "rating_key": m.get("ratingKey")})
-        total = mc.get("totalSize") or mc.get("size") or len(meta)
-        start += len(meta)
-        if not meta or len(meta) < size or start >= int(total or 0):
+        got = len(meta)
+        total = int(mc.get("totalSize") or mc.get("size") or got or 0)
+        start += got
+        if not got or start >= total:
             break
     return out
+
+
+def fetch_watchlist(token):
+    """Liste de la watchlist Plex : [{type: 'movie'/'tv', tmdb, title, year}].
+    Essaie discover.provider.plex.tv, puis l'ancien hôte. Lève PlexError."""
+    if not token:
+        raise PlexError("aucun token Plex (plex-watch --plex-token \"TOKEN\")")
+    last = None
+    for host in PLEX_WATCHLIST_HOSTS:
+        try:
+            return _fetch_watchlist_host(host + PLEX_WATCHLIST_PATH, token)
+        except PlexError as e:
+            last = e
+            # 404 = mauvais hôte : on tente le suivant. Toute autre erreur
+            # (401, réseau…) vient du bon hôte : inutile d'insister.
+            if "HTTP 404" not in str(e):
+                raise
+    raise last
 
 
 def item_key(it):
