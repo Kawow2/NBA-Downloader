@@ -40,6 +40,7 @@ USAGE = """Utilisation :
   python main.py anime [options]      téléchargeur d'animes (python main.py anime --help)
   python main.py nba [options]        téléchargeur NBA (python main.py nba --help)
   python main.py nba-watch [options]  nouveaux matchs des équipes suivies, en automatique (--help)
+  python main.py plex-watch [options] nouveautés de la watchlist Plex, en automatique (--help)
   python main.py films [options]      téléchargeur Films & Séries (python main.py films --help)
   python main.py --set-anime-dir DOSSIER   dossier par défaut des animes
   python main.py --set-nba-dir DOSSIER     dossier par défaut de la NBA
@@ -381,6 +382,11 @@ def launch():
         # Hourly automatic check of the followed teams (install-watch.sh).
         from src.nba import watch
         watch.run(args[1:], default_dir=launcher.configured_dir("nba"))
+
+    if args and args[0].lower() == "plex-watch":
+        # Hourly automatic download of the Plex watchlist (install-watch.sh).
+        from src.films import plex_watch
+        plex_watch.run(args[1:], default_dir=launcher.configured_dir("films"))
 
     category = None
     if args and args[0].lower() in ("anime", "nba", "films"):

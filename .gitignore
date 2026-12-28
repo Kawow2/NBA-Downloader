@@ -67,4 +67,9 @@ debug/
 nba-watch.json
 nba-watch-state.json
 .nba-watch.lock
+# plex-watch (install-watch.sh): config with the Plex token + mail, memory of
+# what was downloaded, lock and log - local to the server, never commit.
+plex-watch.json
+plex-watch-state.json
+.plex-watch.lock
 logs/
