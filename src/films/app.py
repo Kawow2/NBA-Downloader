@@ -1,23 +1,18 @@
-"""Téléchargeur de films et de séries (nakios.rent par défaut) en .mp4
-rangés pour Plex.
+"""Téléchargeur de films et de séries (zone-telechargement en VF,
+moviepluto en VOSTFR) en .mp4 rangés pour Plex.
 
 Lancé depuis le menu de main.py (src/launcher.py), ou directement :
 
     python main.py films                         menu Films & Séries
     python main.py films --search "Inception"    recherche directe
-    python main.py films --url https://nakios.rent/series/87108
-    python main.py films --url .../series/87108 --season 1 --episodes 1-5
-    python main.py films --export-session         (PC avec navigateur) imprime un jeton de session
-    python main.py films --import-session JETON   (serveur SSH) importe ce jeton
-    python main.py films --debug                 enregistre les réponses dans ./debug
+    python main.py films --url https://moviepluto.cc/watch/game-of-thrones/1399/1/1
+    python main.py films --search "Chernobyl" --kind serie --season 1 --episodes 1-5
 
 Le téléchargement réutilise tout le pipeline du module NBA (extracteurs
 voe/uqload/filemoon/vidmoly/sibnet…, yt-dlp, multi-connexions, fusion,
 faststart Plex).
 """
 import argparse
-import base64
-import json
 import os
 import re
 import sys
@@ -30,7 +25,7 @@ from src.utils.config.config import get_setting, set_setting
 from src.utils.check.check_ffmpeg_installed import check_ffmpeg_installed
 from src.utils.check.check_folder import folder_problem
 from src.utils.mp4_faststart import ensure_faststart, ensure_hvc1
-from src.films.site import Site, parse_media_url
+from src.films.media import Media
 from src.films import plex
 from src.films import subtitles as subs
 from src.nba import fast_http
@@ -65,10 +60,10 @@ def default_dir():
     return _default_dir_override or get_setting("films_default_dir") or FALLBACK_DEFAULT_DIR
 
 
-def banner(site):
+def banner():
     w = 62
     print(f"\n{Colors.HEADER}{Colors.BOLD}╔{'═' * w}╗\n║{'FILMS  &  SÉRIES  DOWNLOADER'.center(w)}║\n╚{'═' * w}╝{Colors.ENDC}")
-    print(f"  {Colors.DIM}Source : {site.base}   →   .mp4 prêts pour Plex{Colors.ENDC}\n")
+    print(f"  {Colors.DIM}.mp4 prêts pour Plex{Colors.ENDC}\n")
 
 
 def ask(prompt):
@@ -89,7 +84,7 @@ def yes(prompt, default=True):
 def ask_language():
     """Demande VF ou VOSTFR/VOST. Renvoie 'vf' ou 'vost'."""
     print(f"\n{Colors.BOLD}{Colors.HEADER}🗣️  LANGUE{Colors.ENDC}")
-    print(f"  {Colors.BOLD}1.{Colors.ENDC} VF {Colors.DIM}(français — nakios, zone-téléchargement){Colors.ENDC}")
+    print(f"  {Colors.BOLD}1.{Colors.ENDC} VF {Colors.DIM}(français — zone-téléchargement, films seulement){Colors.ENDC}")
     print(f"  {Colors.BOLD}2.{Colors.ENDC} VOSTFR / VOST {Colors.DIM}(VO sous-titrée — moviepluto, sous-titres FR + VO){Colors.ENDC}")
     while True:
         pick = ask("Choix (1 = VF, 2 = VOSTFR, Entrée = VF) : ").strip().lower()
@@ -130,158 +125,20 @@ def parse_selection(text, available):
     return picked
 
 
-# ---------------------------------------------------------------- session
-BROWSER_HINT = "pip install playwright && playwright install chromium"
-
-
-def ensure_session(site, interactive, use_browser=True, browser_visible=False, profile_dir=None):
-    """S'assure que l'API répond du JSON, dans cet ordre :
-      1. test direct (cookie déjà mémorisé, encore valide) ;
-      2. récupération AUTOMATIQUE via un navigateur headless (Playwright) qui
-         passe Cloudflare tout seul — aucun cookie à coller ;
-      3. en dernier recours (interactif), saisie manuelle du cookie.
-    Le cookie obtenu est mémorisé (config.json, non versionné) et, comme ce
-    test tourne à chaque lancement, il est renouvelé automatiquement quand il
-    expire."""
-    ok, reason = site.probe_session()
-    if ok:
-        return True
-
-    # 2) Automatique : un vrai navigateur (Playwright) franchit Cloudflare.
-    if use_browser:
-        from src.films import session as browser_session
-        if not browser_session.available() and interactive:
-            if yes("Installer Playwright pour récupérer la session automatiquement "
-                   "(télécharge un navigateur, ~1 min, une seule fois) ?", default=True):
-                browser_session.install(status=print_status)
-        if browser_session.available():
-            bs = browser_session.BrowserSession(site.base, status=print_status, profile_dir=profile_dir)
-            if bs.open(headless=not browser_visible):
-                # Capturer les en-têtes propres à l'appli (x-profile-id…) vus
-                # sur un vrai appel : sans eux l'API renvoie du HTML.
-                api_base = getattr(bs, "api_base", None)
-                if api_base:
-                    set_setting("films_api_base", api_base)
-                captured = getattr(bs, "api_headers", None) or {}
-                if captured:
-                    pid = next((v for k, v in captured.items() if k.lower() == "x-profile-id"), None)
-                    if pid is not None:
-                        set_setting("films_profile_id", pid)
-                    extra = {k: v for k, v in captured.items() if k.lower() != "x-profile-id"}
-                    set_setting("films_extra_headers", json.dumps(extra))
-                # a) réutiliser cookie + en-têtes avec le client rapide (curl_cffi).
-                cookie, ua = bs.cookies_and_ua()
-                if cookie:
-                    site.set_credentials(cookie=cookie, user_agent=ua)
-                else:
-                    site.session = site._make_session()  # relire profile-id / extra-headers
-                ok, _ = site.probe_session()
-                if ok:
-                    bs.close()
-                    print_status("Session OK ✅ (client rapide, mémorisée).", "success")
-                    return True
-                # b) sinon, garder le navigateur comme transport de l'API.
-                site.attach_browser(bs)
-                ok, _ = site.probe_session()
-                if ok:
-                    print_status("Session OK ✅ via navigateur (laissé ouvert le temps de la session).",
-                                 "success")
-                    return True
-                summary = bs.observed_summary() if hasattr(bs, "observed_summary") else ""
-                site.browser = None
-                bs.close()
-                print_status("Le navigateur a franchi Cloudflare mais mes appels API ne renvoient pas de JSON.", "warning")
-                if summary:
-                    print_status("Appels API réellement utilisés par le site (copie-moi ces lignes) :", "info")
-                    print(summary)
-            else:
-                print_status("Navigateur : Cloudflare non franchi. Sur un PC avec écran : --browser-visible ; "
-                             "sur un serveur sans écran : sudo apt install xvfb && pip install pyvirtualdisplay "
-                             "(sinon, repli manuel ci-dessous).", "warning")
-        elif interactive:
-            print_status(f"Astuce : installez Playwright pour automatiser la session ({BROWSER_HINT}).", "info")
-
-    # 3) Manuel (dernier recours).
-    if not interactive:
-        if reason:
-            print_status(reason, "error")
-        print_status(f"Passe --cookie \"...\" (+ --user-agent \"...\"), ou installe Playwright pour "
-                     f"tout automatiser ({BROWSER_HINT}).", "info")
-        return False
-    print_status(reason or "L'API exige une session.", "warning")
-    print_status(f"{site.host} est derrière Cloudflare — récupère la session dans TON navigateur "
-                 "(même machine) :", "info")
-    while True:
-        print(f"   {Colors.DIM}1. F12 → onglet Réseau → une requête /api/… → en-tête « cookie » "
-              f"(copie TOUTE la valeur).{Colors.ENDC}")
-        cookie = ask("Cookie (Entrée = annuler) : ")
-        if not cookie:
-            return False
-        print(f"   {Colors.DIM}2. F12 → Console → tape  navigator.userAgent  et copie le résultat "
-              f"(sans les guillemets).{Colors.ENDC}")
-        ua = ask("User-Agent (Entrée = garder l'actuel) : ")
-        site.set_credentials(cookie=cookie, user_agent=ua or None)
-        ok, reason = site.probe_session()
-        if ok:
-            print_status("Session OK ✅ — mémorisée.", "success")
-            return True
-        print_status(f"Toujours bloqué : {reason}", "error")
-        print_status("Le cookie est lié à ton IP et à ton navigateur et il expire : reprends un cookie "
-                     "FRAIS et le User-Agent du MÊME navigateur.", "info")
-        if not yes("Réessayer ?", default=True):
-            return False
-
-
 # ------------------------------------------------------------ fournisseurs
-class NakiosProvider:
-    """Fournisseur streaming nakios (enveloppe src/films/site.Site)."""
-    name = "nakios"
-    label = "Nakios"
-    debrid = None
-
-    def __init__(self, site):
-        self.site = site
-        self.base = site.base
-
-    def search(self, query, kind=None):
-        # Si on cible un type (film/série), on demande plus de résultats au
-        # « multi » puis on filtre, pour quand même remplir ~10 du bon type.
-        res = self.site.search(query, limit=40 if kind else 20)
-        if kind:
-            res = [m for m in res if m.media_type == kind]
-        for m in res:
-            m.provider = self
-        return res
-
-    def details(self, media):
-        return self.site.details(media)
-
-    def episodes(self, media, season):
-        return self.site.episodes(media, season)
-
-    def sources(self, media, season=None, episode=None):
-        return self.site.sources(media, season=season, episode=episode)
-
-
-def build_providers(site, nakios_ready, lang_pref=None):
+def build_providers(lang_pref=None):
     """Fournisseurs actifs selon la langue voulue :
       - 'vost'  : moviepluto (VOSTFR / VOST) ;
-      - 'vf' / None : nakios (si session OK) + zone-telechargement (si une clé
-        AllDebrid est configurée) — comportement historique ;
+      - 'vf' / None : zone-telechargement (si une clé AllDebrid est configurée) ;
       - 'all'   : les deux ensemble."""
-    if lang_pref == "vost":
-        from src.films.moviepluto import MoviePluto
-        return [MoviePluto(site)]
     providers = []
-    if nakios_ready:
-        providers.append(NakiosProvider(site))
-    if get_setting("films_alldebrid_apikey"):
+    if lang_pref != "vost" and get_setting("films_alldebrid_apikey"):
         from src.films.zonetelechargement import Zone
         from src.films.alldebrid import AllDebrid
         providers.append(Zone(debrid=AllDebrid()))
-    if lang_pref == "all":
+    if lang_pref in ("vost", "all"):
         from src.films.moviepluto import MoviePluto
-        providers.append(MoviePluto(site))
+        providers.append(MoviePluto())
     return providers
 
 
@@ -322,12 +179,17 @@ def _lang_group(lang):
     return None
 
 
-def _determine_lang(args):
+def _determine_lang(args, kind=None):
     """Préférence de langue : --lang, sinon réglage mémorisé, sinon on demande
-    (en interactif). None = comportement par défaut (VF) en non-interactif."""
+    (en interactif). None = comportement par défaut (VF) en non-interactif.
+    Les séries n'existent qu'en VOSTFR (zone-telechargement = films seulement) :
+    sans --lang explicite, on y passe d'office."""
     if args.lang:
         return _parse_lang(args.lang)
     stored = _parse_lang(get_setting("films_lang") or "")
+    if kind == "tv" and stored not in ("vost", "all"):
+        print_status("Séries : aucune source VF, recherche en VOSTFR (moviepluto).", "info")
+        return "vost"
     if stored:
         return stored
     if sys.stdin.isatty():
@@ -351,10 +213,8 @@ def search_all(providers, query, per_source=10, kind=None):
 
 
 def media_from_url(url, providers):
-    """Reconnaît une URL collée (moviepluto .../watch/<slug>/<id>[/s/e],
-    nakios .../series|film/<id>, ou zone .../?p=film&id=…) et renvoie un média
-    rattaché au bon fournisseur."""
-    from src.films.site import Media
+    """Reconnaît une URL collée (moviepluto .../watch/<slug>/<id>[/s/e]
+    ou zone .../?p=film&id=…) et renvoie un média rattaché au bon fournisseur."""
     # moviepluto : /watch/<slug>/<id>[/<saison>/<épisode>]
     mp = next((p for p in providers if getattr(p, "name", None) == "moviepluto"), None)
     if mp and ("moviepluto" in url.lower() or "/watch/" in url.lower()):
@@ -363,7 +223,7 @@ def media_from_url(url, providers):
         if parsed_mp:
             mtype, tmdb, season, episode = parsed_mp
             # Titre de secours depuis le slug de l'URL (remplacé par le vrai
-            # titre TMDB dans details() si la session répond).
+            # titre TMDB dans details() si une clé TMDB est configurée).
             slug_m = re.search(r"/watch/([^/]+)/\d+", url)
             title = re.sub(r"[-_]+", " ", slug_m.group(1)).strip().title() if slug_m else None
             m = Media({"id": tmdb, "title": title} if title else {"id": tmdb}, media_type=mtype)
@@ -373,12 +233,6 @@ def media_from_url(url, providers):
             if episode is not None:
                 m.pinned_episode = episode
             return m
-    parsed = parse_media_url(url)
-    nak = next((p for p in providers if p.name == "nakios"), None)
-    if parsed and nak:
-        m = Media({"id": parsed[1]}, media_type=parsed[0])
-        m.provider = nak
-        return m
     mz = re.search(r'[?&]p=film&id=(\d+)-([a-z0-9\-]+)', url, re.I)
     zone = next((p for p in providers if p.name == "zone"), None)
     if mz and zone:
@@ -481,15 +335,7 @@ def _no_sources_help(provider, media, season=None, episode=None):
         print(f"   {Colors.DIM}2. Figez-le : Réglages → « serveur moviepluto », ou "
               f"--moviepluto-server BLUEBERRY (ou le domaine, ex. vidzee).{Colors.ENDC}")
         return
-    if getattr(provider, "name", None) != "nakios":
-        print_status(f"Aucun lien de téléchargement exploitable sur cette page ({provider.base}).", "info")
-        return
-    print_status("L'endpoint des lecteurs est propre au site et n'a pas été deviné. Pour le fixer :", "info")
-    print(f"   {Colors.DIM}1. Ouvrez le média sur {provider.base} et lancez la lecture (F12 → onglet Réseau).{Colors.ENDC}")
-    print(f"   {Colors.DIM}2. Repérez la requête /api/... qui renvoie les lecteurs (voe, uqload, .m3u8…).{Colors.ENDC}")
-    print(f"   {Colors.DIM}3. Réglages → « endpoint des lecteurs », en remplaçant l'id par {{id}} "
-          f"(et {{season}}/{{episode}} pour les séries).{Colors.ENDC}")
-    print(f"   {Colors.DIM}   Relancez aussi avec --debug pour enregistrer les réponses dans ./debug.{Colors.ENDC}")
+    print_status(f"Aucun lien de téléchargement exploitable sur cette page ({provider.base}).", "info")
 
 
 def choose_source(sources, interactive):
@@ -526,7 +372,7 @@ def _ordered_sources(sources, prefer):
     if not prefer:
         if _lang_pref in ("vf", "vost"):
             return sorted(sources, key=lambda s: _lang_bonus(s) + (s.height or 0), reverse=True)
-        return list(sources)  # site.sources() renvoie déjà meilleure qualité d'abord
+        return list(sources)  # provider.sources() renvoie déjà meilleure qualité d'abord
     def score(s):
         sc = _lang_bonus(s)
         if s.host == prefer.host:
@@ -659,9 +505,8 @@ def _download_resolved(provider, media, out_path, ordered, season, episode):
     from src.films import moviepluto_resolve as mpr
     if not mpr.available():
         print_status("Playwright est requis pour extraire les lecteurs moviepluto.", "error")
-        from src.films import session as browser_session
         if sys.stdin.isatty() and yes("L'installer maintenant (~1 min, une seule fois) ?", default=True):
-            browser_session.install(status=print_status)
+            mpr.install(status=print_status)
         if not mpr.available():
             print_status(f"À installer à la main : {mpr.install_hint()}", "info")
             return False
@@ -882,116 +727,17 @@ def process(provider, media, dest, cli_season=None, cli_episodes=None):
     return process_movie(provider, media, dest)
 
 
-# ----------------------------------------------------- session SSH / headless
-# Le serveur Plex (portable Linux en SSH) n'a pas de navigateur. On capture la
-# session sur une machine QUI EN A UN (le PC fixe, même IP publique que le
-# serveur, donc le cf_clearance y est valable), puis on la transfère via un
-# jeton à coller sur le serveur.
-_SESSION_KEYS = ("films_cookie", "films_user_agent", "films_api_base",
-                 "films_profile_id", "films_extra_headers")
-
-
-def export_session(browser_visible, profile_dir=None):
-    """(sur une machine avec navigateur) Récupère la session via le navigateur
-    et renvoie un jeton base64 contenant tout ce qu'il faut (cookie, UA, base
-    d'API, profil, en-têtes), ou None."""
-    from src.films import session as browser_session
-    if not browser_session.available():
-        if sys.stdin.isatty() and yes("Playwright est requis pour capturer la session. L'installer "
-                                       "maintenant (~1 min) ?", default=True):
-            browser_session.install(status=print_status)
-    if not browser_session.available():
-        print_status("Playwright indisponible : " + browser_session.install_hint(), "error")
-        return None
-    site = Site()
-    bs = browser_session.BrowserSession(site.base, status=print_status, profile_dir=profile_dir)
-    if not bs.open(headless=not browser_visible):
-        bs.close()
-        print_status("Cloudflare non franchi. Sur un PC avec écran, réessaie avec --browser-visible.", "error")
-        return None
-    cookie, ua = bs.cookies_and_ua()
-    headers = getattr(bs, "api_headers", None) or {}
-    api_base = getattr(bs, "api_base", None)
-    bs.close()
-    pid = next((v for k, v in headers.items() if k.lower() == "x-profile-id"), None)
-    extra = {k: v for k, v in headers.items() if k.lower() != "x-profile-id"}
-    bundle = {"films_cookie": cookie, "films_user_agent": ua, "films_api_base": api_base,
-              "films_profile_id": pid, "films_extra_headers": json.dumps(extra) if extra else None,
-              "site": site.base}
-    return base64.urlsafe_b64encode(json.dumps(bundle).encode()).decode()
-
-
-def import_session(token):
-    """(sur le serveur SSH) Importe le jeton généré par --export-session."""
-    try:
-        raw = base64.urlsafe_b64decode(token.strip().encode())
-        bundle = json.loads(raw.decode())
-        assert isinstance(bundle, dict)
-    except Exception:
-        print_status("Jeton invalide. Recopie toute la ligne affichée par --export-session.", "error")
-        return
-    if bundle.get("site"):
-        set_setting("films_site_url", str(bundle["site"]).rstrip("/"))
-    for key in _SESSION_KEYS:
-        if bundle.get(key) is not None:
-            set_setting(key, bundle[key])
-    print_status("Session importée ✅ (cookie, User-Agent, base d'API, profil).", "success")
-    site = Site()
-    ok, reason = site.probe_session()
-    if ok:
-        print_status("Vérifiée : l'API répond. Tu peux lancer les téléchargements (--no-browser conseillé).",
-                     "success")
-    else:
-        print_status(f"⚠️ L'API ne répond pas encore ({reason}). Vérifie que le PC fixe et le serveur sont "
-                     "sur le MÊME réseau (même IP publique), et réexporte un jeton frais si besoin.", "warning")
-
-
-def deliver_session_token(token, out=None, push=None, push_dir="~/code/NBA-Downloader"):
-    """Livre le jeton : écrit dans un fichier (--out), pousse sur le serveur en
-    SSH (--push), ou l'affiche pour copier-coller."""
-    if out:
-        try:
-            with open(out, "w", encoding="utf-8") as f:
-                f.write(token + "\n")
-            print_status(f"Jeton écrit dans {out}.", "success")
-        except OSError as e:
-            print_status(f"Écriture impossible ({e}).", "error")
-    if push:
-        import subprocess
-        # ~ doit rester non quoté pour s'étendre côté serveur ; un chemin absolu
-        # est quoté pour gérer les espaces.
-        cd = f"cd {push_dir}" if push_dir.startswith("~") else f'cd "{push_dir}"'
-        remote = f"{cd} && ./start.sh films --import-session {token}"
-        print_status(f"Import de la session sur {push} via SSH…", "loading")
-        try:
-            rc = subprocess.call(["ssh", push, remote])
-        except FileNotFoundError:
-            print_status("ssh introuvable sur cette machine.", "error")
-            rc = 1
-        if rc == 0:
-            print_status(f"Session poussée sur {push} ✅", "success")
-        else:
-            print_status(f"Échec de l'import distant (code {rc}). Colle la commande à la main :", "warning")
-            print(f"\n   ssh {push} \"cd {push_dir} && ./start.sh films --import-session {token}\"\n")
-    if not out and not push:
-        print_separator(title="JETON DE SESSION")
-        print_status("Sur le serveur (SSH), colle cette commande :", "info")
-        print(f"\n   python main.py films --import-session {token}\n")
-    print_status("Le cookie expire au bout de quelques jours : réexporte un jeton quand l'API recommence "
-                 "à refuser.", "info")
-
-
 # -------------------------------------------------------------------- main
 def main():
     global _default_dir_override, _lang_pref, _browser_visible
     parser = argparse.ArgumentParser(prog="main.py films",
                                      description="Télécharge des films et séries en .mp4 pour Plex.")
-    parser.add_argument("--url", help="URL d'un film / d'une série (ex. https://nakios.rent/series/87108)")
+    parser.add_argument("--url", help="URL d'un film / d'une série (ex. https://moviepluto.cc/watch/game-of-thrones/1399/1/1)")
     parser.add_argument("--search", help="Recherche directe par titre")
     parser.add_argument("--kind", choices=["film", "serie", "série", "movie", "tv"],
                         help="Limite la recherche aux films ou aux séries (défaut : les deux)")
     parser.add_argument("--lang", choices=["vf", "vff", "vfq", "vost", "vostfr", "vo", "all"],
-                        help="Langue : VF (nakios/zone) ou VOSTFR/VOST (moviepluto). Défaut : demandé.")
+                        help="Langue : VF (zone, films seulement) ou VOSTFR/VOST (moviepluto). Défaut : demandé.")
     parser.add_argument("--subtitles", metavar="LANGS",
                         help="Sous-titres VOST en sidecar : 'fr,vo' (défaut), 'fr', 'vo', 'off', "
                              "ou des codes séparés par virgule (ex. fr,en). Mémorisé.")
@@ -1006,45 +752,21 @@ def main():
                         help="URL de moviepluto si le domaine change (mémorisée)")
     parser.add_argument("--tmdb-key", metavar="CLÉ",
                         help="Clé API TMDB (gratuite, themoviedb.org) pour la recherche VOSTFR moviepluto "
-                             "indépendamment de nakios (mémorisée, jamais commitée)")
+                             "(mémorisée, jamais commitée)")
     parser.add_argument("--season", help="Saison(s) pour une série (ex. 1, 1-3, all)")
     parser.add_argument("--episodes", help="Épisode(s) (ex. 1-5, 1,3,5, all)")
     parser.add_argument("--dest", help="Dossier de destination (sinon le chemin par défaut)")
     parser.add_argument("--default-dir", metavar="CHEMIN", help="Chemin par défaut pour cette session (dossier Films du menu)")
     parser.add_argument("--set-default-dir", metavar="CHEMIN", help="Définit le chemin par défaut puis quitte")
-    parser.add_argument("--site", help="URL du site si le domaine change (mémorisée)")
     parser.add_argument("--alldebrid-key", metavar="CLÉ",
                         help="Clé API AllDebrid pour débrider zone-telechargement (mémorisée, jamais commitée)")
     parser.add_argument("--zone-site", metavar="URL",
                         help="URL du site zone-telechargement si le domaine change (mémorisée)")
-    parser.add_argument("--profile-id", help="Valeur de l'en-tête x-profile-id (mémorisée)")
-    parser.add_argument("--cookie", help="En-tête Cookie de session, si l'API l'exige (mémorisé)")
-    parser.add_argument("--user-agent", help="User-Agent du navigateur ayant obtenu le cookie (mémorisé)")
-    parser.add_argument("--no-browser", action="store_true",
-                        help="Ne pas tenter le navigateur headless pour obtenir la session automatiquement")
     parser.add_argument("--browser-visible", action="store_true",
-                        help="Navigateur visible (si le challenge Cloudflare ne passe pas en invisible ; nécessite un écran)")
-    parser.add_argument("--export-session", action="store_true",
-                        help="(machine AVEC navigateur) capture la session et imprime un jeton à importer sur le serveur SSH")
-    parser.add_argument("--import-session", metavar="JETON",
-                        help="(serveur SSH SANS navigateur) importe le jeton généré par --export-session")
-    parser.add_argument("--push", metavar="SSH",
-                        help="(avec --export-session) importe le jeton sur le serveur via ssh, ex. user@serveur")
-    parser.add_argument("--push-dir", metavar="DIR", default="~/code/NBA-Downloader",
-                        help="dossier du projet sur le serveur distant (défaut ~/code/NBA-Downloader)")
-    parser.add_argument("--out", metavar="FICHIER",
-                        help="(avec --export-session) écrit le jeton dans ce fichier au lieu de l'afficher")
-    parser.add_argument("--profile-dir", metavar="DIR",
-                        help="dossier de profil navigateur persistant (garde la session Cloudflare entre deux lancements)")
-    parser.add_argument("--no-profile", action="store_true",
-                        help="ne pas utiliser de profil persistant (session navigateur éphémère)")
-    parser.add_argument("--refresh-session", action="store_true",
-                        help="rafraîchit la session (navigateur si besoin) puis quitte — pour une tâche planifiée sur le serveur")
-    parser.add_argument("--sources-path", help="Endpoint des lecteurs, ex. /api/movie/{id}/sources (mémorisé)")
+                        help="Navigateur visible pour ouvrir les lecteurs moviepluto (nécessite un écran)")
     parser.add_argument("--quality", choices=["480", "720", "1080", "1440", "2160", "best"],
                         help="Qualité max (défaut 1080, mémorisée)")
     parser.add_argument("--threads", type=int, metavar="N", help="Morceaux en parallèle (défaut 32, mémorisé)")
-    parser.add_argument("--debug", action="store_true", help="Enregistre les réponses API dans ./debug")
     args = parser.parse_args()
 
     if args.set_default_dir:
@@ -1053,8 +775,6 @@ def main():
         return
     if args.default_dir:
         _default_dir_override = os.path.expanduser(args.default_dir)
-    if args.site:
-        set_setting("films_site_url", args.site.rstrip("/"))
     if args.zone_site:
         set_setting("films_zone_site_url", args.zone_site.rstrip("/"))
     if args.alldebrid_key:
@@ -1065,14 +785,6 @@ def main():
             print_status(f"Clé AllDebrid enregistrée ✅ (compte : {who}).", "success")
         except AllDebridError as e:
             print_status(f"Clé AllDebrid enregistrée, mais la vérification a échoué : {e}", "warning")
-    if args.profile_id is not None:
-        set_setting("films_profile_id", args.profile_id)
-    if args.cookie:
-        set_setting("films_cookie", args.cookie)
-    if args.user_agent:
-        set_setting("films_user_agent", args.user_agent)
-    if args.sources_path:
-        set_setting("films_sources_path", args.sources_path)
     if args.subtitles:
         set_setting("films_subtitles", args.subtitles.strip())
     if args.sub_fps is not None:
@@ -1083,49 +795,35 @@ def main():
         set_setting("films_moviepluto_site_url", args.moviepluto_site.rstrip("/"))
     if args.tmdb_key:
         set_setting("films_tmdb_key", args.tmdb_key.strip())
-        print_status("Clé TMDB enregistrée ✅ (recherche VOSTFR moviepluto indépendante de nakios).", "success")
+        print_status("Clé TMDB enregistrée ✅ (recherche VOSTFR moviepluto).", "success")
     if args.quality:
         set_setting("films_quality", args.quality)
     if args.threads:
         set_setting("films_threads", args.threads)
-
-    from src.films import session as _browser_session
-    profile_dir = None if args.no_profile else (args.profile_dir or _browser_session.DEFAULT_PROFILE_DIR)
-
-    # Transfert de session vers un serveur sans navigateur (SSH / headless).
-    if args.import_session:
-        import_session(args.import_session)
-        return
-    if args.export_session:
-        token = export_session(args.browser_visible, profile_dir=profile_dir)
-        if token:
-            deliver_session_token(token, out=args.out, push=args.push, push_dir=args.push_dir)
-        return
 
     quality = str(get_setting("films_quality") or "1080")
     configure(max_height=None if quality == "best" else int(quality),
               threads=get_setting("films_threads") or 32)
 
     kind = _parse_kind(args.kind)
-    site = Site(debug=args.debug)
-    banner(site)
+    banner()
     if kind:
         print(f"  {Colors.DIM}Filtre : {'films' if kind == 'movie' else 'séries'} uniquement{Colors.ENDC}")
 
     _browser_visible = args.browser_visible
     # Choix de la langue (VF / VOSTFR), demandé une fois pour la session.
-    _lang_pref = _determine_lang(args)
+    _lang_pref = _determine_lang(args, kind)
     if _lang_pref == "vost":
         srv = get_setting("films_moviepluto_server")
         subs_label = subs.subtitles_setting()
-        reche = "TMDB (clé)" if get_setting("films_tmdb_key") else "nakios (si session) / URL collée"
+        reche = "TMDB (clé)" if get_setting("films_tmdb_key") else "URL collée (pas de clé TMDB)"
         print(f"  {Colors.DIM}Langue : VOSTFR / VOST (moviepluto) · recherche : {reche}{Colors.ENDC}")
         print(f"  {Colors.DIM}Serveur moviepluto : {srv or 'vidnest (défaut)'} · "
               f"sous-titres : {'aucun' if not subs.subtitles_enabled() else subs_label}{Colors.ENDC}")
     elif _lang_pref == "all":
         print(f"  {Colors.DIM}Langue : VF + VOSTFR (toutes sources){Colors.ENDC}")
     elif _lang_pref == "vf":
-        print(f"  {Colors.DIM}Langue : VF (nakios, zone-téléchargement){Colors.ENDC}")
+        print(f"  {Colors.DIM}Langue : VF (zone-téléchargement, films seulement){Colors.ENDC}")
 
     print(f"  {Colors.DIM}Chemin par défaut : {default_dir()}{Colors.ENDC}")
     quality_label = f"{SETTINGS['max_height']}p max" if SETTINGS["max_height"] else "la meilleure"
@@ -1133,85 +831,57 @@ def main():
     ffmpeg_hint()
     print()
 
-    # Rafraîchissement seul (tâche planifiée sur le serveur) : garde la session
-    # valide puis quitte, sans rien télécharger.
-    if args.refresh_session:
-        ok = ensure_session(site, sys.stdin.isatty(), use_browser=not args.no_browser,
-                            browser_visible=args.browser_visible, profile_dir=profile_dir)
-        print_status("Session à jour ✅" if ok else "Échec du rafraîchissement de la session.",
-                     "success" if ok else "error")
+    if kind == "tv" and _lang_pref == "vf":
+        print_status("Aucune source VF pour les séries (zone-telechargement ne propose que des films) : "
+                     "relance avec --lang vostfr.", "error")
         return
+    if _lang_pref in ("vost", "all") and not get_setting("films_tmdb_key"):
+        print_status("Recherche VOSTFR par titre indisponible (pas de clé TMDB). "
+                     "Colle une URL moviepluto (.../watch/<slug>/<id>[/<saison>/<épisode>]), "
+                     "ou ajoute une clé TMDB gratuite : --tmdb-key \"TA_CLÉ\" "
+                     "(themoviedb.org → Paramètres → API).", "info")
 
-    # Métadonnées (recherche / saisons / épisodes) « façon TMDB ».
-    #  - VOSTFR (moviepluto) : via une clé TMDB si configurée (indépendant de
-    #    nakios), sinon via une session nakios DÉJÀ en cache (test rapide, sans
-    #    navigateur ni saisie de cookie — moviepluto n'a pas besoin du streaming
-    #    nakios). À défaut, on colle une URL moviepluto.
-    #  - VF : session nakios complète (navigateur Cloudflare), comme avant.
-    if _lang_pref == "vost":
-        if get_setting("films_tmdb_key"):
-            nakios_ready = False
-            print_status("Recherche VOSTFR via TMDB (clé configurée).", "info")
-        else:
-            nakios_ready, _ = site.probe_session()  # rapide, sans navigateur
-            if not nakios_ready:
-                print_status("Recherche par titre indisponible (ni clé TMDB, ni session nakios). "
-                             "Colle une URL moviepluto (.../watch/<slug>/<id>[/<saison>/<épisode>]), "
-                             "ou ajoute une clé TMDB gratuite : --tmdb-key \"TA_CLÉ\" "
-                             "(themoviedb.org → Paramètres → API).", "info")
-    else:
-        nakios_ready = ensure_session(site, sys.stdin.isatty(), use_browser=not args.no_browser,
-                                      browser_visible=args.browser_visible, profile_dir=profile_dir)
-        if not nakios_ready:
-            print_status("Nakios (streaming) indisponible pour l'instant (session non obtenue).", "warning")
-
-    providers = build_providers(site, nakios_ready, lang_pref=_lang_pref)
+    providers = build_providers(_lang_pref)
     if not providers:
-        print_status("Aucune source active : ni session Nakios, ni clé AllDebrid pour "
-                     "zone-telechargement. Configure au moins l'une des deux "
-                     "(--alldebrid-key \"VOTRE_CLÉ\").", "error")
+        print_status("Aucune source VF active : zone-telechargement demande une clé AllDebrid "
+                     "(--alldebrid-key \"VOTRE_CLÉ\"). Sinon, --lang vostfr.", "error")
         return
     print_status("Sources actives : " + ", ".join(p.label for p in providers) + ".", "info")
     print()
 
-    try:
-        # Mode direct (ligne de commande)
-        media = None
-        if args.url:
-            media = media_from_url(args.url, providers)
-            if media is None:
-                print_status("URL non reconnue (moviepluto .../watch/<slug>/<id>[/s/e], nakios "
-                             ".../series|film/<id>, ou zone .../?p=film&id=…), ou le fournisseur "
-                             "correspondant n'est pas actif pour cette langue.", "error")
-                return
-        elif args.search:
-            results = search_all(providers, args.search, kind=kind)
-            if not results:
-                print_status("Aucun résultat.", "error")
-                return
-            print_results(results)
-            pick = ask(f"Numéro (1-{len(results)}) : ")
-            if not (pick.isdigit() and 1 <= int(pick) <= len(results)):
-                return
-            media = results[int(pick) - 1]
-
-        if media is not None:
-            process(media.provider, media, choose_dest(args.dest), args.season, args.episodes)
+    # Mode direct (ligne de commande)
+    media = None
+    if args.url:
+        media = media_from_url(args.url, providers)
+        if media is None:
+            print_status("URL non reconnue (moviepluto .../watch/<slug>/<id>[/s/e] "
+                         "ou zone .../?p=film&id=…), ou le fournisseur "
+                         "correspondant n'est pas actif pour cette langue.", "error")
             return
+    elif args.search:
+        results = search_all(providers, args.search, kind=kind)
+        if not results:
+            print_status("Aucun résultat.", "error")
+            return
+        print_results(results)
+        pick = ask(f"Numéro (1-{len(results)}) : ")
+        if not (pick.isdigit() and 1 <= int(pick) <= len(results)):
+            return
+        media = results[int(pick) - 1]
 
-        # Mode interactif
-        while True:
-            media = choose_media(providers, kind=kind)
-            if media is None:
-                break
-            process(media.provider, media, choose_dest(args.dest), args.season, args.episodes)
-            if not yes("\nTélécharger autre chose ?", default=False):
-                break
-            print()
-    finally:
-        if getattr(site, "browser", None) is not None:
-            site.browser.close()
-            site.browser = None
+    if media is not None:
+        process(media.provider, media, choose_dest(args.dest), args.season, args.episodes)
+        return
+
+    # Mode interactif
+    while True:
+        media = choose_media(providers, kind=kind)
+        if media is None:
+            break
+        process(media.provider, media, choose_dest(args.dest), args.season, args.episodes)
+        if not yes("\nTélécharger autre chose ?", default=False):
+            break
+        print()
 
 
 def run(argv=None):

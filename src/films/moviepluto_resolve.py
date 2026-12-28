@@ -8,11 +8,12 @@ lecteur : **ouvrir le lecteur dans un vrai navigateur, le laisser jouer, et
 « sniffer » l'URL `.m3u8` (et les pistes de sous-titres `.vtt`/`.srt`) qui
 passent sur le réseau**. On télécharge ensuite ce flux avec le pipeline habituel.
 
-Réutilise Playwright (déjà requis pour la session nakios). Variable d'env
+Nécessite Playwright (install() le propose au besoin). Variable d'env
 facultative FILMS_CHROMIUM_PATH = binaire Chrome/Chromium à utiliser.
 """
 import os
 import re
+import sys
 import time
 from urllib.parse import urlparse
 
@@ -43,6 +44,31 @@ def available():
 
 def install_hint():
     return "pip install playwright && playwright install chromium"
+
+
+def install(status=None):
+    """Installe Playwright + Chromium dans l'interpréteur courant (le .venv
+    quand lancé via start.sh/ps1). True si disponible ensuite."""
+    import importlib
+    import subprocess
+
+    def say(msg, kind="info"):
+        if status:
+            status(msg, kind)
+
+    say("Installation de Playwright (une seule fois, peut prendre ~1 min)…", "loading")
+    try:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "playwright"])
+        subprocess.check_call([sys.executable, "-m", "playwright", "install", "chromium"])
+    except Exception as e:
+        say(f"Installation échouée : {str(e)[:150]}. À faire à la main : {install_hint()}", "error")
+        return False
+    importlib.invalidate_caches()
+    if available():
+        say("Playwright installé ✅", "success")
+        return True
+    say("Playwright toujours indisponible après installation.", "error")
+    return False
 
 
 def _is_noise(url):

@@ -7,11 +7,11 @@ d'un identifiant **TMDB** (le `1399` de
 ouvre l'un d'une quinzaine de **lecteurs tiers** (vidzee, cinemaos, vidup,
 filmu…). Le site les présente sous des noms de fruits (APPLE, BLUEBERRY…).
 
-Comme l'identifiant est un id TMDB, ce fournisseur **réutilise la recherche /
-les détails / les saisons / épisodes de l'API « façon TMDB » déjà utilisée par
-nakios** (src/films/site.Site) pour trouver le bon id, puis construit l'URL du
-lecteur moviepluto pour ce média. Le téléchargement effectif passe ensuite par
-le pipeline commun (`download_part` : yt-dlp, extracteur intégré, ffmpeg…).
+Comme l'identifiant est un id TMDB, la recherche / les détails / les saisons /
+épisodes viennent directement de l'API TMDB (clé gratuite, `films_tmdb_key`),
+puis on construit l'URL du lecteur moviepluto pour ce média. Le téléchargement
+effectif passe ensuite par le pipeline commun (`download_part` : yt-dlp,
+extracteur intégré, ffmpeg…).
 
 Choix du lecteur
 ----------------
@@ -29,7 +29,7 @@ import requests
 
 from src.var import DEFAULT_USER_AGENT, print_status
 from src.utils.config.config import get_setting
-from src.films.site import Media, Episode, Source, Site
+from src.films.media import Media, Episode, Source, seasons_from
 from src.nba.site import host_display_name
 
 DEFAULT_SITE_URL = "https://moviepluto.cc"
@@ -91,24 +91,12 @@ class MoviePluto:
     label = "MoviePluto (VOSTFR)"
     debrid = None
 
-    def __init__(self, site=None):
-        # Métadonnées (recherche, saisons, épisodes), dans l'ordre :
-        #   1. TMDB en direct si une clé est configurée (films_tmdb_key) —
-        #      indépendant, recommandé ;
-        #   2. sinon le client « façon TMDB » de nakios (src/films/site.Site),
-        #      s'il est disponible ;
-        #   3. sinon aucune recherche : on colle une URL moviepluto (l'id TMDB
-        #      y est). moviepluto reste jouable sans métadonnées.
-        self.site = site
+    def __init__(self):
+        # Métadonnées (recherche, saisons, épisodes) : TMDB, si une clé est
+        # configurée (films_tmdb_key). Sinon aucune recherche : on colle une
+        # URL moviepluto (l'id TMDB y est), jouable sans métadonnées.
         self.base = (get_setting("films_moviepluto_site_url") or DEFAULT_SITE_URL).rstrip("/")
         self.tmdb_key = (get_setting("films_tmdb_key") or "").strip() or None
-
-    def metadata_source(self):
-        if self.tmdb_key:
-            return "tmdb"
-        if self.site is not None:
-            return "nakios"
-        return "none"
 
     # ----------------------------------------------------------------- TMDB
     def _tmdb(self, path, params=None):
@@ -134,34 +122,27 @@ class MoviePluto:
     # ---------------------------------------------------- recherche / métadonnées
     def search(self, query, kind=None):
         # L'id renvoyé est un id TMDB, celui qu'attendent les lecteurs moviepluto.
-        if self.tmdb_key:
-            data = self._tmdb("/search/multi", {"query": query, "page": 1})
-            results = (data or {}).get("results") or []
-            out = []
-            limit = 40 if kind else 20
-            for item in results:
-                if not isinstance(item, dict) or item.get("media_type") not in ("movie", "tv"):
-                    continue
-                if not item.get("id"):
-                    continue
-                m = Media(item)
-                if kind and m.media_type != kind:
-                    continue
-                m.provider = self
-                out.append(m)
-                if len(out) >= limit:
-                    break
-            return out
-        if self.site is None:
-            print_status("Recherche moviepluto indisponible (ni clé TMDB, ni session nakios). "
+        if not self.tmdb_key:
+            print_status("Recherche moviepluto indisponible (pas de clé TMDB). "
                          "Colle une URL moviepluto, ou configure une clé TMDB (--tmdb-key).", "warning")
             return []
-        res = self.site.search(query, limit=40 if kind else 20)
-        if kind:
-            res = [m for m in res if m.media_type == kind]
-        for m in res:
+        data = self._tmdb("/search/multi", {"query": query, "page": 1})
+        results = (data or {}).get("results") or []
+        out = []
+        limit = 40 if kind else 20
+        for item in results:
+            if not isinstance(item, dict) or item.get("media_type") not in ("movie", "tv"):
+                continue
+            if not item.get("id"):
+                continue
+            m = Media(item)
+            if kind and m.media_type != kind:
+                continue
             m.provider = self
-        return res
+            out.append(m)
+            if len(out) >= limit:
+                break
+        return out
 
     def details(self, media):
         if self.tmdb_key:
@@ -175,29 +156,23 @@ class MoviePluto:
                 for attr in ("pinned_season", "pinned_episode"):
                     if hasattr(media, attr):
                         setattr(merged, attr, getattr(media, attr))
-                seasons = Site._seasons_from(data) if merged.is_series else []
+                seasons = seasons_from(data) if merged.is_series else []
                 return merged, seasons
-            # TMDB n'a pas répondu : on garde ce qu'on a (titre du slug…).
-            return media, []
-        if self.site is None:
-            return media, []
-        return self.site.details(media)
+        # Pas de clé, ou TMDB n'a pas répondu : on garde ce qu'on a (titre du slug…).
+        return media, []
 
     def episodes(self, media, season):
-        if self.tmdb_key:
-            data = self._tmdb(f"/tv/{media.id}/season/{season}")
-            raw = (data or {}).get("episodes") or []
-            eps = []
-            for e in raw:
-                num = e.get("episode_number")
-                if num is None:
-                    continue
-                eps.append(Episode(season, int(num), e.get("name") or e.get("title")))
-            eps.sort(key=lambda e: e.number)
-            return eps
-        if self.site is None:
+        if not self.tmdb_key:
             return []
-        return self.site.episodes(media, season)
+        data = self._tmdb(f"/tv/{media.id}/season/{season}")
+        eps = []
+        for e in (data or {}).get("episodes") or []:
+            num = e.get("episode_number")
+            if num is None:
+                continue
+            eps.append(Episode(season, int(num), e.get("name") or e.get("title")))
+        eps.sort(key=lambda e: e.number)
+        return eps
 
     # ---------------------------------------------------------------- lecteurs
     def _match_server(self, pref):
